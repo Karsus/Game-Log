@@ -1,16 +1,22 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react'
+import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react'
 import { api } from './lib/api'
 import { useMembershipClock } from './lib/useMembershipClock'
 const Context = createContext(null)
 export function AppProvider({ children }) {
   const [user, setUser] = useState(null), [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [demoMode, setDemoMode] = useState(false)
+  const [loginBannerPending, setLoginBannerPending] = useState(false)
+  const consumeLoginBanner = useCallback(() => setLoginBannerPending(false), [])
   const membershipNow = useMembershipClock(user?.memberships?.timeZone)
   async function reload() {
     const next = await api('/bootstrap'); setData(next); setUser(next.user); return next
   }
-  async function initialize() {
-    setLoading(true); setError('')
-    try { const session = await api('/auth/session'); setDemoMode(session.demoMode); setUser(session.user); if (session.user) await reload(); else setData(null) }
+  async function initialize({ showLoginBanner = false } = {}) {
+    setLoading(true); setError(''); setLoginBannerPending(false)
+    try {
+      const session = await api('/auth/session'); setDemoMode(session.demoMode); setUser(session.user)
+      if (session.user) { await reload(); setLoginBannerPending(showLoginBanner === true) }
+      else setData(null)
+    }
     catch (e) { setError(e.message) } finally { setLoading(false) }
   }
   const started = useRef(false)
@@ -35,7 +41,7 @@ export function AppProvider({ children }) {
     setNotice('Memberships updated')
     return result
   }
-  async function logout() { await api('/auth/logout', 'POST'); setUser(null); setData(null); await api('/auth/session') }
-  return <Context.Provider value={{ user, data, demoMode, loading, error, initialize, reload, mutate, preferences, saveMemberships, membershipNow, logout, notice, notify: setNotice }}>{children}</Context.Provider>
+  async function logout() { await api('/auth/logout', 'POST'); setLoginBannerPending(false); setUser(null); setData(null); await api('/auth/session') }
+  return <Context.Provider value={{ user, data, demoMode, loading, error, initialize, reload, mutate, preferences, saveMemberships, membershipNow, logout, notice, notify: setNotice, loginBannerPending, consumeLoginBanner }}>{children}</Context.Provider>
 }
 export const useApp = () => useContext(Context)

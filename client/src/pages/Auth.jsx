@@ -12,7 +12,7 @@ export default function Auth() {
     try {
       if (reset) { await api('/auth/reset-password', 'POST', { token: new URLSearchParams(location.search).get('token'), password }); setPassword(''); navigate('/'); setMode('login'); setMessage('Password reset. Sign in with your new password.') }
       else if (mode === 'forgot') { const result = await api('/auth/forgot-password', 'POST', { email }); setMessage(result.message) }
-      else { await api(`/auth/${mode === 'register' ? 'register' : 'login'}`, 'POST', { name, email, password }); await initialize() }
+      else { await api(`/auth/${mode === 'register' ? 'register' : 'login'}`, 'POST', { name, email, password }); await initialize({ showLoginBanner: mode === 'login' }) }
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   function switchMode(value) { setMode(value); setError(''); setMessage('') }
