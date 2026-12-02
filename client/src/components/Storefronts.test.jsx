@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { CopyEditor } from './editors'
 import GameDetail from '../pages/GameDetail'
+import Library from '../pages/Library'
 
-const context = vi.hoisted(() => ({ data: {}, mutate: vi.fn() }))
+const context = vi.hoisted(() => ({ data: {}, user: { preferences: {} }, mutate: vi.fn() }))
 vi.mock('../state', () => ({ useApp: () => context }))
 const game = { _id: 'game-1', title: 'Storefront example', releases: [{ platformId: 'pc' }], genres: [], wishlistPlatforms: [], subscriptions: [] }
 beforeEach(() => {
@@ -39,6 +40,22 @@ it('edits a legacy alias using the matching choice and preserves copy details', 
   await waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(context.mutate.mock.calls[0].slice(0, 2)).toEqual(['/copies/copy-1', 'PATCH'])
   expect(context.mutate.mock.calls[0][2]).toMatchObject({ storefront: 'epic-store', storefrontOther: '', edition: 'Deluxe', notes: 'Keep this', state: 'lent' })
+})
+
+it('omits PlayStation Store from new copies and preserves it when editing an existing copy', async () => {
+  const close = vi.fn()
+  const { unmount } = render(<CopyEditor game={game} onClose={close} />)
+  expect(screen.queryByRole('option', { name: 'PlayStation Store' })).toBeNull()
+  unmount()
+
+  render(<CopyEditor game={game} copy={{ _id: 'old-copy', storefront: 'PSN' }} onClose={close} />)
+  const field = screen.getByLabelText('Store / storefront')
+  expect(field.value).toBe('playstation-store')
+  expect(field.selectedOptions[0].textContent).toBe('PlayStation Store')
+  expect(screen.queryByRole('option', { name: 'PlayStation Store' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(context.mutate.mock.calls[0][2].storefront).toBe('playstation-store')
 })
 
 it('preserves an existing custom shop under Other and keeps the draft after a failed save', async () => {
@@ -87,4 +104,41 @@ it('shows readable store labels and custom names in the owned copies table', () 
   expect(screen.getByText('Xbox Store')).toBeTruthy()
   expect(screen.getByText('Local game shop')).toBeTruthy()
   expect(screen.queryByText('xbox-store')).toBeNull()
+})
+
+it('places current PC stores under the card title and keeps console storefronts in the badges', () => {
+  const copy = { gameId: game._id, platformId: 'pc', format: 'digital', state: 'owned' }
+  context.data.platforms.push({ _id: 'xbox', name: 'Xbox' })
+  context.data.copies = [
+    { ...copy, storefront: 'epic-store' },
+    { ...copy, storefront: 'Epic Games Store' },
+    { ...copy, state: 'lent', storefront: 'other', storefrontOther: 'Local game shop' },
+    { ...copy, state: 'sold', storefront: 'steam' },
+    { ...copy, storefront: '' },
+    { ...copy, platformId: 'xbox', storefront: 'xbox-store' },
+  ]
+  render(<MemoryRouter><Library /></MemoryRouter>)
+  const card = within(screen.getByRole('link', { name: /Storefront example/ }))
+  expect(card.getByRole('heading').nextElementSibling.textContent).toBe('Epic Store · Local game shop · Xbox')
+  expect(card.queryByText('Epic Store')).toBeNull()
+  expect(card.queryByText('Local game shop')).toBeNull()
+  expect(card.getByText('Xbox Store')).toBeTruthy()
+  expect(card.getByText('Digital')).toBeTruthy()
+  expect(card.getByText('Owned')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Table view' }))
+  expect(screen.getByRole('cell', { name: 'PC · Xbox' })).toBeTruthy()
+  expect(screen.getAllByText('Epic Store')).toHaveLength(1)
+  expect(screen.getByText('Local game shop')).toBeTruthy()
+  expect(screen.queryByText('Steam')).toBeNull()
+})
+
+it('shows PC beneath the title when no current PC copy specifies a storefront', () => {
+  context.data.copies = [
+    { gameId: game._id, platformId: 'pc', state: 'owned', format: 'physical' },
+    { gameId: game._id, platformId: 'pc', state: 'lost', format: 'digital', storefront: 'steam' },
+  ]
+  render(<MemoryRouter><Library /></MemoryRouter>)
+  const card = within(screen.getByRole('link', { name: /Storefront example/ }))
+  expect(card.getByRole('heading').nextElementSibling.textContent).toBe('PC')
+  expect(card.queryByText('Steam')).toBeNull()
 })

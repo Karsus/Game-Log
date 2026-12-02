@@ -3,7 +3,7 @@ import { Search, Plus, X } from 'lucide-react'
 import { useApp } from '../state'
 import { api } from '../lib/api'
 import { SERVICE_LABELS, SUBSCRIPTION_LABELS, platformName, wholeDifficulty } from '../lib/domain'
-import { STOREFRONT_OPTIONS, copyStorefrontFields } from '../lib/storefronts'
+import { storefrontOptions, copyStorefrontFields } from '../lib/storefronts'
 import { FormModal, FormField, Field, Button, Cover, ChoiceGrid, ErrorMessage, statusOptions } from './ui'
 import ImageField, { useImageInput } from './ImageField'
 import DateInput from './DateInput'
@@ -66,7 +66,7 @@ export function CopyEditor({ game, copy, onClose }) {
   const { mutate } = useApp(), form = useFields({ gameId: game._id, platformId: game.releases[0]?.platformId || '', format: 'physical', edition: '', region: '', packaging: 'unknown', ...acquisitionDefaults, ...copy, ...copyStorefrontFields(copy) })
   return <FormModal title={copy ? 'Edit owned copy' : 'Add owned copy'} subtitle={game.title} onClose={onClose} onSubmit={() => mutate(copy ? `/copies/${copy._id}` : '/copies', copy ? 'PATCH' : 'POST', { ...form.values, storefrontOther: form.values.storefront === 'other' ? form.values.storefrontOther.trim() : '' }, 'Copy saved')} wide>
     <div className="form-grid"><PlatformField form={form} /><FormField name="format" label="Format" {...form} options={options(['physical', 'digital'])} />
-      <FormField name="storefront" label="Store / storefront" {...form} options={STOREFRONT_OPTIONS} />
+      <FormField name="storefront" label="Store / storefront" {...form} options={storefrontOptions(form.values.storefront)} />
       {form.values.storefront === 'other' && <FormField name="storefrontOther" label="Store name" {...form} required maxLength={100} placeholder="Local shop or another store" />}
       <Inputs form={form} specs={[
       ['edition', 'Edition'], ['region', 'Region'], ['packaging', 'Packaging', 'text', { options: options(['unknown', 'complete', 'boxed', 'loose', 'sealed', 'not-applicable']) }],

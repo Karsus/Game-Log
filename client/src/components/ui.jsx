@@ -39,6 +39,6 @@ export function FormField({ name, label, values, set, setValues: _setValues, typ
   if (type === 'checkbox') return <label className="check-label"><input type="checkbox" checked={!!values[name]} onChange={e => set(name, e.target.checked)} {...props} />{label}</label>
   if (type === 'date') return <Field label={label}><DateInput aria-label={label} value={values[name] ?? ''} onChange={e => set(name, e.target.value)} {...props} /></Field>
   const attrs = { value: values[name] ?? '', onChange: e => set(name, type === 'number' ? e.target.value === '' ? null : Number(e.target.value) : e.target.value), ...props }
-  return <Field label={label}>{options ? <select {...attrs}>{options.map(o => <option key={o.value ?? o} value={o.value ?? o}>{o.label ?? o}</option>)}</select> : type === 'textarea' ? <textarea rows={3} {...attrs} /> : <input type={type} {...attrs} />}</Field>
+  return <Field label={label}>{options ? <select {...attrs}>{options.map(o => <option key={o.value ?? o} value={o.value ?? o} hidden={o.hidden}>{o.label ?? o}</option>)}</select> : type === 'textarea' ? <textarea rows={3} {...attrs} /> : <input type={type} {...attrs} />}</Field>
 }
 export const statusOptions = Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))
