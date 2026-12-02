@@ -1,0 +1,64 @@
+name: Game-Log TrueNAS release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: truenas-release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event.deleted == false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm test
+
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/karsus/game-log
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build release
+        run: |
+          docker build --platform linux/amd64 --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME}" \
+            --label "io.github.karsus.game-log.release=true" \
+            --tag "${IMAGE}:${GITHUB_REF_NAME}" .
+          docker run --rm "${IMAGE}:${GITHUB_REF_NAME}" node -e \
+            "require('./server/app'); require('node:fs').accessSync('./client/dist/index.html')"
+      - name: Publish version and stable tags
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "${IMAGE}:${GITHUB_REF_NAME}"
+          docker tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:stable"
+          docker push "${IMAGE}:stable"
+      - name: Keep the latest three Game-Log releases
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: game-log
+          package-type: container
+          min-versions-to-keep: 3

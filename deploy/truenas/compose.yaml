@@ -1,0 +1,49 @@
+services:
+  app:
+    image: ghcr.io/karsus/game-log:stable
+    pull_policy: missing
+    restart: unless-stopped
+    env_file:
+      - ${GAME_LOG_ENV_FILE:?Set the path to the private Game-Log environment file on the NAS}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4050"
+      SITE_URL: https://${GAME_LOG_IP:?Set the NAS LAN address}:${GAME_LOG_HTTPS_PORT:-24443}
+      SERVER_URL: https://${GAME_LOG_IP}:${GAME_LOG_HTTPS_PORT:-24443}
+      TRUST_PROXY: "1"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4050/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${GAME_LOG_IP}:${GAME_LOG_HTTPS_PORT:-24443}:24443/tcp"
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      app:
+        condition: service_healthy
+
+configs:
+  caddyfile:
+    content: |
+      {
+        auto_https disable_redirects
+        default_sni ${GAME_LOG_IP}
+      }
+      https://${GAME_LOG_IP}:24443 {
+        tls internal
+        reverse_proxy app:4050
+      }
+
+volumes:
+  caddy_data:

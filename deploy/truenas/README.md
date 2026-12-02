@@ -1,0 +1,17 @@
+# Game-Log on TrueNAS
+
+Publish a release by tagging the desired commit with a version such as `v0.1.0` and pushing that tag to GitHub. The release workflow runs the tests, builds the Linux amd64 image and publishes both the version tag and `ghcr.io/karsus/game-log:stable`. GitHub keeps the three most recent image builds. The workflow needs package admin access for retention. GitHub normally grants this to the repository that first publishes the package.
+
+## First install
+
+Use the TrueNAS Apps screen to install `game-log` as a custom YAML app. Use `compose.yaml` as the template. Replace the Compose variables with the actual NAS LAN address, HTTPS port and absolute path to a private server environment file before pasting the YAML into the TrueNAS editor. The default HTTPS port is 24443. For a private GHCR package, configure a registry login for `ghcr.io` in Apps using a credential with package read access.
+
+The private environment file needs the existing collection's `MONGO_URI` and a persistent random `SESSION_SECRET`. Carry over any optional integrations you use. Store this file outside shares accessible to other users. Caddy keeps its local certificate authority in the persistent `caddy_data` volume. On each client device, trust the public certificate from `/data/caddy/pki/authorities/local/root.crt` in the Caddy container.
+
+Open `https://<nas-ip>:<port>/api/health` and confirm the status is `ok`. Sign in at the same origin and check a known collection record.
+
+## Updates and disk usage
+
+When TrueNAS detects a changed image, select Game-Log in Apps and click **Update**. Ordinary branch pushes leave the release image alone. A specific retained version tag can be selected explicitly if needed. Check database compatibility before reverting the application.
+
+To limit local image storage, place `retain-images.py` in an administrator-owned directory on a persistent dataset. Only the NAS administrator should be able to modify that directory or the script. Run `/usr/bin/python3 /absolute/path/retain-images.py` to preview cleanup. In TrueNAS **System → Advanced Settings → Cron Jobs**, schedule that command with `--apply` as root once daily. It keeps three distinct Game-Log images, including the stable tag and any versions used by running or stopped containers. If more than three builds are in use, they stay until the containers release them. MongoDB data and other apps are outside this cleanup.
