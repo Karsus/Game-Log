@@ -2,15 +2,15 @@ name: Game-Log TrueNAS release
 
 on:
   push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+    branches:
+      - 'Publish/Online'
 
 permissions:
   contents: read
 
 concurrency:
   group: truenas-release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   test:
@@ -34,6 +34,7 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/karsus/game-log
+      BUILD_TAG: sha-${{ github.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,20 +44,31 @@ jobs:
           docker build --platform linux/amd64 --provenance=false \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --label "org.opencontainers.image.version=${GITHUB_REF_NAME}" \
+            --label "org.opencontainers.image.version=${BUILD_TAG}" \
             --label "io.github.karsus.game-log.release=true" \
-            --tag "${IMAGE}:${GITHUB_REF_NAME}" .
-          docker run --rm "${IMAGE}:${GITHUB_REF_NAME}" node -e \
+            --tag "${IMAGE}:${BUILD_TAG}" .
+          docker run --rm "${IMAGE}:${BUILD_TAG}" node -e \
             "require('./server/app'); require('node:fs').accessSync('./client/dist/index.html')"
-      - name: Publish version and stable tags
+      - name: Check the current publish branch
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current_sha=$(gh api "repos/${GITHUB_REPOSITORY}/branches/Publish%2FOnline" --jq '.commit.sha')
+          if [[ "$current_sha" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish commit and stable tags
+        if: steps.release.outputs.current == 'true'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "${IMAGE}:${GITHUB_REF_NAME}"
-          docker tag "${IMAGE}:${GITHUB_REF_NAME}" "${IMAGE}:stable"
+          docker push "${IMAGE}:${BUILD_TAG}"
+          docker tag "${IMAGE}:${BUILD_TAG}" "${IMAGE}:stable"
           docker push "${IMAGE}:stable"
       - name: Keep the latest three Game-Log releases
+        if: steps.release.outputs.current == 'true'
         uses: actions/delete-package-versions@v5
         with:
           package-name: game-log

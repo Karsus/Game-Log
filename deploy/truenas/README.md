@@ -1,6 +1,6 @@
 # Game-Log on TrueNAS
 
-Publish a release by tagging the desired commit with a version such as `v0.1.0` and pushing that tag to GitHub. The release workflow runs the tests, builds the Linux amd64 image and publishes both the version tag and `ghcr.io/karsus/game-log:stable`. GitHub keeps the three most recent image builds. The workflow needs package admin access for retention. GitHub normally grants this to the repository that first publishes the package.
+Push day-to-day work to `Dev`. When you want to offer a TrueNAS update, merge a pull request with **base `Publish/Online`** and **compare `Dev`**. Every push to `Publish/Online` runs the tests and builds a Linux amd64 image if they pass. A successful build of the current branch head publishes `ghcr.io/karsus/game-log:stable` and `sha-<full-commit-id>` for that same image. GitHub keeps the three most recent published builds. The workflow needs package admin access for retention. GitHub normally grants this to the repository that first publishes the package.
 
 ## First install
 
@@ -12,6 +12,6 @@ Open `https://<nas-ip>:<port>/api/health` and confirm the status is `ok`. Sign i
 
 ## Updates and disk usage
 
-When TrueNAS detects a changed image, select Game-Log in Apps and click **Update**. Ordinary branch pushes leave the release image alone. A specific retained version tag can be selected explicitly if needed. Check database compatibility before reverting the application.
+When TrueNAS detects a changed image, select Game-Log in Apps and click **Update**. The NAS stays on the installed build until you update it. To select a previous retained build, use its `sha-<full-commit-id>` image tag. Check database compatibility before reverting the application.
 
 To limit local image storage, place `retain-images.py` in an administrator-owned directory on a persistent dataset. Only the NAS administrator should be able to modify that directory or the script. Run `/usr/bin/python3 /absolute/path/retain-images.py` to preview cleanup. In TrueNAS **System → Advanced Settings → Cron Jobs**, schedule that command with `--apply` as root once daily. It keeps three distinct Game-Log images, including the stable tag and any versions used by running or stopped containers. If more than three builds are in use, they stay until the containers release them. MongoDB data and other apps are outside this cleanup.
