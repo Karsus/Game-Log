@@ -9,10 +9,25 @@ export function Field({ label, hint, children, className = '' }) {
 }
 export function ErrorMessage({ children }) { return children ? <div className="error" role="alert"><AlertCircle size={17} /><span>{children}</span></div> : null }
 export function Empty({ icon: Icon = Gamepad2, title, children, action }) { return <div className="empty"><span className="empty-icon"><Icon size={30} /></span><h3>{title}</h3><p>{children}</p>{action}</div> }
-export function Modal({ title, subtitle, children, onClose, wide = false }) {
+function isBackdropEvent(event) {
+  if (event.target !== event.currentTarget) return false
+  const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom
+}
+export function Modal({ title, subtitle, children, onClose, wide = false, dismissOnBackdrop = false }) {
   const ref = useRef(null), close = useRef(onClose); close.current = onClose
+  const pressedBackdrop = useRef(false)
   useEffect(() => { const dialog = ref.current; dialog.showModal(); const cancel = e => { e.preventDefault(); close.current() }; dialog.addEventListener('cancel', cancel); return () => { dialog.removeEventListener('cancel', cancel); dialog.close() } }, [])
-  return <dialog ref={ref} className={`modal ${wide ? 'wide' : ''}`} aria-labelledby="dialog-title"><div className="modal-heading"><div><h2 id="dialog-title">{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button></div>{children}</dialog>
+  function handleBackdropClick(event) {
+    const dismiss = pressedBackdrop.current && isBackdropEvent(event)
+    pressedBackdrop.current = false
+    if (dismiss) onClose()
+  }
+  return <dialog ref={ref} className={`modal ${wide ? 'wide' : ''}`} aria-labelledby="dialog-title"
+    onPointerDown={dismissOnBackdrop ? event => { pressedBackdrop.current = event.button === 0 && isBackdropEvent(event) } : undefined}
+    onClick={dismissOnBackdrop ? handleBackdropClick : undefined}>
+    <div className="modal-heading"><div><h2 id="dialog-title">{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={20} /></button></div>{children}
+  </dialog>
 }
 export function FormModal({ title, subtitle, onClose, onSubmit, children, label = 'Save changes', wide, submitDisabled = false, renderError = error => error.message }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(null)

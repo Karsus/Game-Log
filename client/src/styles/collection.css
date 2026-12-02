@@ -10,3 +10,8 @@
 .completion-count{width:264px;max-width:100%;font-variant-numeric:tabular-nums}
 .completion-count-actions{position:absolute;right:0;top:50%;transform:translateY(-50%);display:flex;gap:6px}
 .completion-count-actions .button{width:28px;min-width:28px;min-height:28px;padding:0}
+.row-actions.copy-actions { flex-wrap: nowrap; }
+.copy-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 16px 24px; margin: 0; padding: 20px 24px; }
+.copy-details > div { display: block; min-width: 0; margin: 0; }
+.copy-details dd { margin-top: 4px; text-align: left; overflow-wrap: anywhere; }
+.copy-details-notes { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid var(--line); }
