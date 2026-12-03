@@ -1,6 +1,16 @@
 const parentOf = item => item.parentId || null
 const sameIds = (left, right) => left.length === right.length && left.every((id, index) => id === right[index])
 
+export function newNotebookId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  // On HTTP, browsers expose getRandomValues but omit randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
+}
+
 export function normalizeNotebook(input) {
   if (input == null) return { formatVersion: 2, revision: 0, trophies: [], sections: [], items: [] }
   if (typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid notebook format.')
@@ -175,7 +185,7 @@ export function duplicateNotebookItem(notebook, itemId, sectionIds) {
     const copiedIds = new Map()
     for (const item of subtree) {
       let id
-      do { id = crypto.randomUUID() } while (usedIds.has(id))
+      do { id = newNotebookId() } while (usedIds.has(id))
       usedIds.add(id)
       copiedIds.set(item.id, id)
     }

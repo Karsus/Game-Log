@@ -3,12 +3,11 @@ import { Plus, ListChecks, Grid3X3, Pencil, Trash2, ArrowUp, ArrowDown, Copy, Al
 import { useApp } from '../state'
 import { api, download } from '../lib/api'
 import { itemDone, trophyDone, trophyObjectiveDone, notebookProgress } from '../lib/domain'
-import { normalizeNotebook, notebookIndex, repairMainSections, descendantIds, duplicateNotebookItem, moveNotebookGroup, moveNotebookSibling } from '../lib/notebook'
+import { newNotebookId as uid, normalizeNotebook, notebookIndex, repairMainSections, descendantIds, duplicateNotebookItem, moveNotebookGroup, moveNotebookSibling } from '../lib/notebook'
 import useNotebookDrag from './useNotebookDrag'
 import { NotebookGroupEditor, NotebookItemEditor, DuplicateNotebookItem, CopyNotebook } from './NotebookEditors'
 import { Button, Confirm, Progress, ErrorMessage, Empty } from './ui'
 
-const uid = () => crypto.randomUUID()
 function readDraft(key) { try { const value = JSON.parse(sessionStorage.getItem(key)); return value ? normalizeNotebook(value) : null } catch { return null } }
 function keepDraft(key, value) { try { if (value) sessionStorage.setItem(key, JSON.stringify(value)); else sessionStorage.removeItem(key) } catch { /* Downloads remain available if browser storage is blocked. */ } }
 const gridDestination = (trophyId, sectionId, anchorId) => ({ type: 'grid', id: JSON.stringify([trophyId, sectionId, anchorId || null]), trophyId, sectionId, ...(anchorId ? { anchorId } : {}) })

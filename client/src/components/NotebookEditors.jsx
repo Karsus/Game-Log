@@ -2,10 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { useApp } from '../state'
 import { platformName } from '../lib/domain'
-import { descendantIds, notebookIndex, repairMainSections } from '../lib/notebook'
+import { newNotebookId as uid, descendantIds, notebookIndex, repairMainSections } from '../lib/notebook'
 import { Button, Field, FormModal, FormField } from './ui'
-
-const uid = () => crypto.randomUUID()
 
 export function NotebookGroupEditor({ kind, group, notebook, onClose, onSave, onDelete }) {
   const [title, setTitle] = useState(group?.title || '')

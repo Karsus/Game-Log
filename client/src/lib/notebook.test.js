@@ -1,5 +1,17 @@
-import { describe, expect, it } from 'vitest'
-import { canMoveNotebookItem, descendantIds, duplicateNotebookItem, moveNotebookGroup, moveNotebookItem, moveNotebookSibling, normalizeNotebook, notebookIndex, repairMainSections } from './notebook'
+import { describe, expect, it, vi } from 'vitest'
+import { canMoveNotebookItem, descendantIds, duplicateNotebookItem, moveNotebookGroup, moveNotebookItem, moveNotebookSibling, newNotebookId, normalizeNotebook, notebookIndex, repairMainSections } from './notebook'
+
+it('creates unique notebook IDs in browsers on plain HTTP', () => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto)
+  vi.stubGlobal('crypto', { getRandomValues })
+  try {
+    const ids = Array.from({ length: 20 }, () => newNotebookId())
+    expect(new Set(ids).size).toBe(ids.length)
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 const item = (id, trophyId = 'flowers', parentId = null, extra = {}) => ({
   id, trophyId, parentId, title: id, sectionIds: [], mainSectionId: null, inheritTrophySections: true, type: 'checkbox', done: false,
