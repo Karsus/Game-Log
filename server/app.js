@@ -22,12 +22,23 @@ async function createApp({ connection, secret, env = process.env, metadata = cre
   await migrateStorefronts(models)
   await models.PlatformRecord.bulkWrite(PLATFORM_CATALOG.map(p => ({ updateOne: { filter: { _id: p._id }, update: { $setOnInsert: p }, upsert: true } })))
   const production = env.NODE_ENV === 'production'
+  const lanHttp = env.ALLOW_LAN_HTTP === 'true' && env.SITE_URL?.startsWith('http://')
+  const sessionCookie = lanHttp
+    ? { name: 'gamelog.lan.sid', path: '/api' }
+    : { name: 'gamelog.sid', path: '/' }
   app.disable('x-powered-by')
   if (env.TRUST_PROXY) app.set('trust proxy', Number(env.TRUST_PROXY))
-  app.use(helmet({ contentSecurityPolicy: { directives: { imgSrc: ["'self'", 'https:', 'data:', 'blob:'], styleSrc: ["'self'", "'unsafe-inline'"], scriptSrc: ["'self'"], connectSrc: ["'self'"] } }, crossOriginEmbedderPolicy: false, strictTransportSecurity: production ? undefined : false }))
+  app.use(helmet({
+    contentSecurityPolicy: { directives: {
+      imgSrc: ["'self'", 'https:', 'data:', 'blob:'], styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'"], connectSrc: ["'self'"], ...(lanHttp ? { upgradeInsecureRequests: null } : {}),
+    } },
+    crossOriginEmbedderPolicy: false,
+    strictTransportSecurity: production && !lanHttp ? undefined : false,
+  }))
   app.use(express.json({ limit: '10mb' }))
   const sessionStore = MongoStore.create({ client: connection.getClient(), dbName: connection.name, collectionName: 'sessions', stringify: false, ttl: 7 * 86400 })
-  app.use(session({ name: 'gamelog.sid', secret, store: sessionStore, resave: false, saveUninitialized: false, cookie: { httpOnly: true, sameSite: 'lax', secure: production, maxAge: 7 * 86400000 } }))
+  app.use(session({ name: sessionCookie.name, secret, store: sessionStore, resave: false, saveUninitialized: false, cookie: { path: sessionCookie.path, httpOnly: true, sameSite: 'lax', secure: production && !lanHttp, maxAge: 7 * 86400000 } }))
   app.get('/api/health', (req, res) => res.status(connection.readyState === 1 ? 200 : 503).json({ status: connection.readyState === 1 ? 'ok' : 'unavailable' }))
   app.use('/api', rateLimit({ windowMs: 60000, limit: env.NODE_ENV === 'test' ? 10000 : 500, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many requests. Please wait a moment.' } }))
   app.use('/api', (req, res, next) => {
@@ -38,7 +49,7 @@ async function createApp({ connection, secret, env = process.env, metadata = cre
     if (origin && !allowed.includes(origin)) return res.status(403).json({ error: 'Request origin is not allowed' })
     next()
   })
-  const auth = authRouter({ models, env, sessionCollection: connection.collection('sessions') })
+  const auth = authRouter({ models, env, sessionCookie, sessionCollection: connection.collection('sessions') })
   app.use('/api/auth', auth.router); app.use('/api', auth.requireUser)
   app.use('/api/images', imageRouter(images))
   app.use('/api/backups', backupRouter(models)); app.use('/api', createApi({ models, metadata, images }))

@@ -1,0 +1,22 @@
+services:
+  app:
+    image: ghcr.io/karsus/game-log:stable
+    pull_policy: missing
+    restart: unless-stopped
+    env_file:
+      - ${GAME_LOG_ENV_FILE:?Set the path to the private Game-Log environment file on the NAS}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4050"
+      SITE_URL: http://${GAME_LOG_IP:?Set the NAS LAN address}:${GAME_LOG_HTTP_PORT:-24050}
+      SERVER_URL: http://${GAME_LOG_IP}:${GAME_LOG_HTTP_PORT:-24050}
+      ALLOW_LAN_HTTP: "true"
+    ports:
+      - "${GAME_LOG_IP}:${GAME_LOG_HTTP_PORT:-24050}:4050/tcp"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4050/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3

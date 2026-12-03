@@ -6,7 +6,7 @@ const { z } = require('./domain/validation')
 const { asyncRoute: route, httpError, hashPassword, verifyPassword, safeUser, digest } = require('./domain/security')
 const email = z.string().trim().toLowerCase().email().max(254)
 const password = z.string().min(10, 'Use at least 10 characters').max(200)
-function authRouter({ models, env, sessionCollection }) {
+function authRouter({ models, env, sessionCookie, sessionCollection }) {
   const router = express.Router(), Account = models.Account
   const dummyHash = hashPassword(randomBytes(32).toString('hex'))
   const limit = rateLimit({ windowMs: 15 * 60 * 1000, limit: env.NODE_ENV === 'test' ? 1000 : 30, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many attempts. Please try again in 15 minutes.' } })
@@ -37,7 +37,7 @@ function authRouter({ models, env, sessionCollection }) {
   }))
   router.post('/logout', route(async (req, res) => {
     await new Promise((resolve, reject) => req.session.destroy(e => e ? reject(e) : resolve()))
-    res.clearCookie('gamelog.sid', { path: '/' }); res.json({ ok: true })
+    res.clearCookie(sessionCookie.name, { path: sessionCookie.path }); res.json({ ok: true })
   }))
   async function revokeSessions(userId) {
     // connect-mongo stores sessions as objects (stringify: false), so revocation is indexed by user identity.

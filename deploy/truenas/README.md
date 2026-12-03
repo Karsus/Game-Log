@@ -20,6 +20,10 @@ The private environment file needs the existing collection's `MONGO_URI` and a p
 
 Open `https://<nas-ip>:<port>/api/health` and confirm the status is `ok`. Sign in at the same origin and check a known collection record.
 
+### Plain HTTP on a trusted home network
+
+Use `compose.http.yaml` to bind the app directly to the NAS LAN address on port 24050. Set the environment file and NAS address as above. When switching an existing install, first update the app image to a build that supports `ALLOW_LAN_HTTP`, then edit the existing app and keep its MongoDB settings and session secret. Open `http://<nas-ip>:24050` to sign in. HTTP carries passwords and session cookies in cleartext. Keep this port on your trusted LAN.
+
 ## Updates and disk usage
 
 When TrueNAS detects a changed image, select Game-Log in Apps and click **Update**. The NAS stays on the installed build until you update it. To select a previous retained build, use its `sha-<full-commit-id>` image tag. Check database compatibility before reverting the application.

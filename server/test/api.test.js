@@ -33,6 +33,40 @@ test('authentication and CSRF are required; passwords are never returned', async
   assert.equal(state.body.user.passwordHash, undefined)
   assert.ok(state.body.platforms.some(p => p._id === 'ps5'))
 })
+test('production sessions require HTTPS unless the HTTP origin is explicitly enabled', async t => {
+  const site = 'http://192.0.2.10:24050'
+  async function productionApp(settings) {
+    const conn = await mongoose.createConnection(mongo.getUri(), { dbName: connection.name }).asPromise()
+    t.after(() => conn.close())
+    const result = await createApp({ connection: conn, secret: 'transport-test-only', env: { NODE_ENV: 'production', SITE_URL: site, ...settings } })
+    t.after(() => result.sessionStore.close())
+    return request.agent(result.app)
+  }
+  const secure = await productionApp({ TRUST_PROXY: '1' })
+  const plain = await secure.get('/api/auth/session').expect(200)
+  assert.equal(plain.headers['set-cookie'], undefined)
+  const tls = await secure.get('/api/auth/session').set('X-Forwarded-Proto', 'https').expect(200)
+  assert.match(tls.headers['set-cookie'][0], /^gamelog\.sid=.*; Secure/)
+  assert.ok(tls.headers['strict-transport-security'])
+  assert.match(tls.headers['content-security-policy'], /upgrade-insecure-requests/)
+
+  const http = await productionApp({ ALLOW_LAN_HTTP: 'true' })
+  const session = await http.get('/api/auth/session').expect(200)
+  assert.match(session.headers['set-cookie'][0], /^gamelog\.lan\.sid=.*; Path=\/api;/)
+  assert.match(session.headers['set-cookie'][0], /; HttpOnly/)
+  assert.match(session.headers['set-cookie'][0], /; SameSite=Lax/)
+  assert.doesNotMatch(session.headers['set-cookie'][0], /; Secure/)
+  assert.equal(session.headers['strict-transport-security'], undefined)
+  assert.doesNotMatch(session.headers['content-security-policy'], /upgrade-insecure-requests/)
+  const credentials = { email: 'alice@example.com', password: 'LongTestPassword123!' }
+  await http.post('/api/auth/login').set('Origin', site).send(credentials).expect(403)
+  await http.post('/api/auth/login').set('Origin', 'http://another-host').set('X-CSRF-Token', session.body.csrf).send(credentials).expect(403)
+  const login = await http.post('/api/auth/login').set('Origin', site).set('X-CSRF-Token', session.body.csrf).send(credentials).expect(200)
+  assert.equal((await http.get('/api/bootstrap').expect(200)).body.user.email, credentials.email)
+  const logout = await http.post('/api/auth/logout').set('Origin', site).set('X-CSRF-Token', login.body.csrf).expect(200)
+  assert.match(logout.headers['set-cookie'][0], /^gamelog\.lan\.sid=; Path=\/api;/)
+  await http.get('/api/bootstrap').expect(401)
+})
 test('duplicate hardware units share a platform without overwriting each other', async () => {
   await send(alice, 'post', '/api/hardware', { platformId: 'ps5', nickname: 'Living room PS5', color: 'White' }).expect(201)
   await send(alice, 'post', '/api/hardware', { platformId: 'ps5', nickname: 'Bedroom PS5', color: 'Black' }).expect(201)
