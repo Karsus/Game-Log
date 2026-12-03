@@ -2,14 +2,26 @@ import React, { createContext, useContext, useEffect, useState, useRef, useCallb
 import { api } from './lib/api'
 import { useMembershipClock } from './lib/useMembershipClock'
 const Context = createContext(null)
-export function AppProvider({ children }) {
+export function AppProvider({ children, overviewOnly = false }) {
   const [user, setUser] = useState(null), [data, setData] = useState(null), [loading, setLoading] = useState(true), [error, setError] = useState(''), [notice, setNotice] = useState(''), [demoMode, setDemoMode] = useState(false)
   const [loginBannerPending, setLoginBannerPending] = useState(false)
   const consumeLoginBanner = useCallback(() => setLoginBannerPending(false), [])
   const membershipNow = useMembershipClock(user?.memberships?.timeZone)
-  async function reload() {
-    const next = await api('/bootstrap'); setData(next); setUser(next.user); return next
-  }
+  const overviewRequested = useRef(overviewOnly), requestId = useRef(0)
+  overviewRequested.current = overviewOnly
+  const reload = useCallback(async () => {
+    const id = ++requestId.current
+    const next = await api(overviewRequested.current ? '/bootstrap?view=library' : '/bootstrap')
+    if (id === requestId.current) { setData(next); setUser(next.user) }
+    return next
+  }, [])
+  const needsFullData = Boolean(data?.overview && !overviewOnly)
+  useEffect(() => {
+    if (!needsFullData || loading || error) return
+    let active = true
+    reload().catch(e => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [needsFullData, loading, error, reload])
   async function initialize({ showLoginBanner = false } = {}) {
     setLoading(true); setError(''); setLoginBannerPending(false)
     try {
@@ -41,7 +53,7 @@ export function AppProvider({ children }) {
     setNotice('Memberships updated')
     return result
   }
-  async function logout() { await api('/auth/logout', 'POST'); setLoginBannerPending(false); setUser(null); setData(null); await api('/auth/session') }
-  return <Context.Provider value={{ user, data, demoMode, loading, error, initialize, reload, mutate, preferences, saveMemberships, membershipNow, logout, notice, notify: setNotice, loginBannerPending, consumeLoginBanner }}>{children}</Context.Provider>
+  async function logout() { await api('/auth/logout', 'POST'); requestId.current++; setLoginBannerPending(false); setUser(null); setData(null); await api('/auth/session') }
+  return <Context.Provider value={{ user, data, demoMode, loading: loading || (needsFullData && !error), error, initialize, reload, mutate, preferences, saveMemberships, membershipNow, logout, notice, notify: setNotice, loginBannerPending, consumeLoginBanner }}>{children}</Context.Provider>
 }
 export const useApp = () => useContext(Context)

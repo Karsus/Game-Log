@@ -33,6 +33,44 @@ test('authentication and CSRF are required; passwords are never returned', async
   assert.equal(state.body.user.passwordHash, undefined)
   assert.ok(state.body.platforms.some(p => p._id === 'ps5'))
 })
+
+test('overview and catalog pages return bounded account data and filter outside the first page', async () => {
+  const player = await account('library-paging@example.com')
+  const userId = player.id, createdAt = new Date('2026-01-01')
+  const games = await models.LibraryGame.insertMany(Array.from({ length: 53 }, (_, index) => ({
+    userId, createdAt, title: `Page game ${String(index).padStart(2, '0')}`, notes: 'Private detail', releases: [{ platformId: 'ps5' }],
+    wishlistPlatforms: [], subscriptions: index === 52 ? [{ service: 'ps-plus-extra' }] : [],
+  })))
+  await models.GameCopy.create({ userId, gameId: games[52]._id, platformId: 'pc', state: 'lent', format: 'digital', storefront: 'steam', notes: 'Copy note' })
+  const summary = (await player.agent.get('/api/bootstrap?view=library').expect(200)).body
+  assert.equal(summary.games.length, 6)
+  assert.equal(summary.overview.total, 53)
+  assert.equal(summary.overview.ownedTitles, 1)
+  assert.deepEqual(summary.copies, [])
+  assert.equal(summary.games[0].notes, undefined)
+  for (const sort of ['title', 'added']) {
+    let after, titles = []
+    do {
+      const page = (await player.agent.get('/api/library/page').query({ sort, direction: 'desc', ...(after && { after }) }).expect(200)).body
+      assert.ok(page.games.length <= 24)
+      assert.equal(page.total, 53)
+      titles.push(...page.games.map(g => g.title))
+      after = page.nextPage
+    } while (after)
+    const expected = games.map(g => g.title)
+    assert.deepEqual(titles, sort === 'title' ? expected.reverse() : expected)
+  }
+  const filter = { q: 'Page game', ownership: 'ps-plus', platforms: 'pc', format: 'digital' }
+  const page = (await player.agent.get('/api/library/page').query(filter).expect(200)).body
+  assert.deepEqual(page.games.map(g => g.title), ['Page game 52'])
+  assert.equal(page.copies[0].storefront, 'steam')
+  assert.equal(page.copies[0].notes, undefined)
+  assert.equal((await player.agent.get('/api/library/page').query({ ...filter, platforms: 'ps5' })).body.total, 0)
+  assert.equal((await bob.agent.get('/api/library/page').query(filter)).body.total, 0)
+  assert.equal((await player.agent.get('/api/library/page').query({ q: 'Page game.*' })).body.total, 0)
+  await player.agent.get('/api/library/page?after=invalid').expect(400)
+  await request(app).get('/api/library/page').expect(401)
+})
 test('production sessions require HTTPS unless the HTTP origin is explicitly enabled', async t => {
   const site = 'http://192.0.2.10:24050'
   async function productionApp(settings) {

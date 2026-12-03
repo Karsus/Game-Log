@@ -23,6 +23,25 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it('opens the library with a summary and hydrates the full collection only when a detail screen needs it', async () => {
+  api.mockImplementation(async path => {
+    if (path === '/auth/session') return { user }
+    if (path === '/bootstrap?view=library') return { ...initialData, games: [], overview: { total: 50 } }
+    if (path === '/bootstrap') return initialData
+    throw new Error(path)
+  })
+  const { rerender } = render(<AppProvider overviewOnly><Consumer /></AppProvider>)
+  await waitFor(() => expect(context.loading).toBe(false))
+  expect(context.data.overview.total).toBe(50)
+  expect(api).not.toHaveBeenCalledWith('/bootstrap')
+  rerender(<AppProvider overviewOnly={false}><Consumer /></AppProvider>)
+  await waitFor(() => expect(context.data).toBe(initialData))
+  expect(context.loading).toBe(false)
+  rerender(<AppProvider overviewOnly><Consumer /></AppProvider>)
+  expect(context.data).toBe(initialData)
+  expect(api).toHaveBeenCalledTimes(3)
+})
+
 it('publishes a saved membership to both user contexts without changing games or progress', async () => {
   render(<AppProvider><Consumer /></AppProvider>)
   await waitFor(() => expect(context.loading).toBe(false))

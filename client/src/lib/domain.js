@@ -20,13 +20,22 @@ export function matchesOwnership(owned, wished, filter, subscriptions = []) {
   return filter === 'all' || filter === 'owned' && owned || filter === 'wishlist' && wished || filter === 'unowned' && !owned || filter === 'subscription' && subscriptions.length > 0 || filter === 'game-pass' && subscriptions.some(subscription => ['game-pass', 'game-pass-essential', 'game-pass-premium', 'game-pass-pc', 'game-pass-ultimate'].includes(subscription.service)) || filter === 'ps-plus' && subscriptions.some(subscription => ['ps-plus-basic', 'ps-plus-extra', 'ps-plus-premium'].includes(subscription.service)) || Object.hasOwn(SUBSCRIPTION_LABELS, filter) && subscriptions.some(subscription => subscription.service === filter)
 }
 export function catalogGames(data, filters, query = '') {
+  const selected = new Set(filters.platforms)
+  const owned = new Set(), withFormat = new Set(), hunted = new Set()
+  for (const copy of data.copies) {
+    if (!activeCopy(copy) || (selected.size && !selected.has(copy.platformId))) continue
+    owned.add(copy.gameId)
+    if (copy.format === filters.format) withFormat.add(copy.gameId)
+  }
+  if (selected.size) {
+    for (const hunt of data.hunts) if (selected.has(hunt.platformId)) hunted.add(hunt.gameId)
+  }
+  const search = query.toLowerCase()
   return data.games.filter(g => {
-    const copies = data.copies.filter(c => c.gameId === g._id && activeCopy(c))
-    const matchingCopies = copies.filter(c => !filters.platforms.length || filters.platforms.includes(c.platformId))
-    const subscriptions = gameSubscriptions(g)
-    const wished = g.wishlist || g.wishlistPlatforms.some(id => !filters.platforms.length || filters.platforms.includes(id))
-    const platforms = [...g.releases.map(r => r.platformId), ...g.wishlistPlatforms, ...copies.map(c => c.platformId), ...data.hunts.filter(h => h.gameId === g._id).map(h => h.platformId)]
-    return g.title.toLowerCase().includes(query.toLowerCase()) && (!filters.platforms.length || filters.platforms.some(id => platforms.includes(id))) && matchesOwnership(!!matchingCopies.length, wished, filters.ownership, subscriptions) && (!filters.format || matchingCopies.some(c => c.format === filters.format))
+    const wishedPlatform = g.wishlistPlatforms.some(id => !selected.size || selected.has(id))
+    const onPlatform = !selected.size || owned.has(g._id) || hunted.has(g._id) || wishedPlatform || g.releases.some(r => selected.has(r.platformId))
+    return onPlatform && g.title.toLowerCase().includes(search) && (!filters.format || withFormat.has(g._id))
+      && matchesOwnership(owned.has(g._id), g.wishlist || wishedPlatform, filters.ownership, gameSubscriptions(g))
   }).sort((a, b) => (filters.sort === 'added' ? new Date(a.createdAt) - new Date(b.createdAt) : a.title.localeCompare(b.title)) * (filters.direction === 'desc' ? -1 : 1) || a.title.localeCompare(b.title))
 }
 export function groupHunts(data, filters = DEFAULT_FILTERS, query = '') {

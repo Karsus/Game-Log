@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Plus, ListChecks, Grid3X3, Pencil, Trash2, ArrowUp, ArrowDown, Copy, AlertTriangle, ExternalLink, Download, GripVertical, ChevronRight, ChevronDown, Trophy, Layers3, Unlink } from 'lucide-react'
+import { Plus, ListChecks, Grid3X3, Pencil, Trash2, ArrowUp, ArrowDown, Copy, AlertTriangle, ExternalLink, Download, GripVertical, ChevronRight, ChevronDown, Trophy, Layers3, Unlink, Eye, EyeOff } from 'lucide-react'
 import { useApp } from '../state'
 import { api, download } from '../lib/api'
 import { itemDone, trophyDone, trophyObjectiveDone, notebookProgress } from '../lib/domain'
@@ -18,9 +18,11 @@ export default function Notebook({ hunt }) {
   const [notebook, setNotebook] = useState(() => draft || normalizeNotebook(hunt.notebook))
   const [busy, setBusy] = useState(false), [dirty, setDirty] = useState(!!draft), [error, setError] = useState(draft ? 'An unsaved draft was restored. Retry saving or download it before reloading the saved version.' : '')
   const [mode, setMode] = useState('general'), [filter, setFilter] = useState('all'), [modal, setModal] = useState(null), [collapsedItems, setCollapsedItems] = useState(() => new Map())
+  const [hideCompletedTrophies, setHideCompletedTrophies] = useState(false)
   const saving = useRef(false), treeId = useId(), index = useMemo(() => notebookIndex(notebook), [notebook])
   const drag = useNotebookDrag({ notebook, busy, mode, onMove: change })
   const progress = notebookProgress(notebook), trophyProgress = { done: notebook.trophies.filter(trophyDone).length, total: notebook.trophies.length }
+  const listedTrophies = hideCompletedTrophies ? notebook.trophies.filter(trophy => !trophyDone(trophy)) : notebook.trophies
   useEffect(() => {
     if (!dirty && !busy) setNotebook(current => hunt.notebook.revision > current.revision ? normalizeNotebook(hunt.notebook) : current)
   }, [hunt.notebook, dirty, busy])
@@ -206,7 +208,7 @@ export default function Notebook({ hunt }) {
       if (!leavesByTrophy.has(item.trophyId)) leavesByTrophy.set(item.trophyId, [])
       leavesByTrophy.get(item.trophyId).push(item)
     }
-    for (const trophy of notebook.trophies) {
+    for (const trophy of listedTrophies) {
       const total = (leavesByTrophy.get(trophy.id)?.length || 0) + Number(trophyObjective(trophy))
       if (total === 1) compactTrophies.push(trophy)
       else rows.push(trophy)
@@ -261,7 +263,9 @@ export default function Notebook({ hunt }) {
     </div>
   }
 
-  const emptyTrophies = <Empty icon={Trophy} title="Create your first trophy" action={<Button disabled={busy} onClick={() => setModal({ type: 'group', kind: 'trophies' })}><Plus size={14} />Add trophy</Button>}>Track a trophy with a checkbox or counter, add subtasks when needed, and link work to sections.</Empty>
+  const emptyTrophies = notebook.trophies.length
+    ? <Empty icon={Trophy} title="All trophies earned">Select Show completed trophies to view them again.</Empty>
+    : <Empty icon={Trophy} title="Create your first trophy" action={<Button disabled={busy} onClick={() => setModal({ type: 'group', kind: 'trophies' })}><Plus size={14} />Add trophy</Button>}>Track a trophy with a checkbox or counter, add subtasks when needed, and link work to sections.</Empty>
   return <section ref={drag.rootRef} className={`notebook ${drag.active ? 'notebook-dragging' : ''}`}>
     <div className="panel-heading"><div><h2>Trophy notebook</h2><p>Trophy goals, shared tasks, and the sections where you’ll work on them.</p></div><div className="row-actions">
       <Button disabled={busy} onClick={() => setModal({ type: 'copy' })}><Copy size={14} />Copy to hunt</Button><Button disabled={busy} onClick={() => setModal({ type: 'group', kind: 'trophies' })}><Trophy size={14} />Trophy</Button><Button disabled={busy} onClick={() => setModal({ type: 'group', kind: 'sections' })}><Plus size={14} />Section</Button><Button variant="primary" disabled={busy || !notebook.trophies.length} onClick={() => addTasks()}><Plus size={14} />Add tasks</Button>
@@ -269,21 +273,28 @@ export default function Notebook({ hunt }) {
     <div className="notebook-toolbar">
       <div className="notebook-progress-summary" role="group" aria-label="Trophy completion"><span>Trophies</span><Progress {...trophyProgress} /></div><div className="notebook-progress-summary" role="group" aria-label="Task completion"><span>Tasks</span><Progress {...progress} /></div><span className="save-state">{busy ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}</span>
       <select aria-label="Notebook filter" value={filter} onChange={event => { drag.clearDrag(); setFilter(event.target.value) }}><option value="all">All items</option><option value="remaining">Remaining items</option><option value="missable">Missable items</option></select>
+      <Button type="button" onClick={() => { drag.clearDrag(); setHideCompletedTrophies(hidden => !hidden) }}>
+        {hideCompletedTrophies ? <><Eye size={15} />Show completed trophies</> : <><EyeOff size={15} />Hide completed trophies</>}
+      </Button>
       <div className="segmented">{[['general', 'General', ListChecks], ['sections', 'Sections', Layers3], ['grid', 'Grid', Grid3X3]].map(([value, label, Icon]) => <button key={value} aria-pressed={mode === value} onClick={() => setMode(value)}><Icon size={15} />{label}</button>)}</div>
     </div>
     <ErrorMessage>{error}</ErrorMessage>{dirty && !busy && <div className="recovery-actions"><Button onClick={() => save(notebook).catch(() => {})}>Retry saving</Button><Button onClick={() => download('unsaved-notebook.json', JSON.stringify(notebook, null, 2))}><Download size={14} />Download unsaved draft</Button><Button onClick={() => setModal({ type: 'reload' })}>Reload saved version</Button></div>}
-    {mode === 'general' && (!notebook.trophies.length ? emptyTrophies : <div className="notebook-sections">{notebook.trophies.filter(visibleTrophy).map(trophy => {
+    {mode === 'general' && (!listedTrophies.length ? emptyTrophies : <div className="notebook-sections">{listedTrophies.filter(visibleTrophy).map(trophy => {
       const destination = { type: 'trophy', id: trophy.id }
       const collapsed = trophyCollapsed(trophy)
       return <section key={trophy.id} data-notebook-trophy={trophy.id} className={`notebook-section ${drag.dropClass(destination)}`} {...drag.dropProps(destination)}>{groupHeading('trophies', trophy)}<div id={trophyChildrenId(trophy)} hidden={collapsed}>{!collapsed && (index.children.get(null) || []).filter(item => item.trophyId === trophy.id && visible(item)).map(item => renderItem(item))}</div>{drag.active?.kind === 'item' && <div className="notebook-root-drop">Drop here as a direct subtask</div>}</section>
     })}</div>)}
     {mode === 'sections' && (!notebook.sections.length ? <Empty icon={Layers3} title="Create a section" action={<Button disabled={busy} onClick={() => setModal({ type: 'group', kind: 'sections' })}><Plus size={14} />Add section</Button>}>Use sections for chapters, locations, or cleanup. Linking a task includes its whole branch.</Empty> : <div className="notebook-sections">{notebook.sections.map(section => {
       const destination = { type: 'section', id: section.id }
-      const trophies = notebook.trophies.filter(trophy => trophy.sectionIds.includes(section.id) && visibleTrophy(trophy))
-      const roots = notebook.items.filter(item => index.effectiveSections.get(item.id)?.has(section.id) && (!item.parentId || !index.effectiveSections.get(item.parentId)?.has(section.id)) && (item.parentId || item.inheritTrophySections === false || !index.trophies.get(item.trophyId)?.sectionIds.includes(section.id)) && visible(item))
+      const trophies = listedTrophies.filter(trophy => trophy.sectionIds.includes(section.id) && visibleTrophy(trophy))
+      const roots = notebook.items.filter(item => {
+        const trophy = index.trophies.get(item.trophyId)
+        if (hideCompletedTrophies && trophy && trophyDone(trophy)) return false
+        return index.effectiveSections.get(item.id)?.has(section.id) && (!item.parentId || !index.effectiveSections.get(item.parentId)?.has(section.id)) && (item.parentId || item.inheritTrophySections === false || !trophy?.sectionIds.includes(section.id)) && visible(item)
+      })
       return <section key={section.id} data-notebook-section={section.id} className={`notebook-section ${drag.dropClass(destination)}`} {...drag.dropProps(destination)}>{groupHeading('sections', section)}{trophies.map(trophy => renderTrophyItem(trophy, { sectionId: section.id }))}{roots.map(item => renderItem(item, { sectionId: section.id }))}{emptyGroup('sections', section.id) && <p className="notebook-empty-section">No linked tasks. Link a task or trophy in its editor, or drag one into this section.</p>}{['item', 'trophy'].includes(drag.active?.kind) && <div className="notebook-root-drop">Drop here to add a section link</div>}</section>
     })}</div>)}
-    {mode === 'grid' && (!notebook.trophies.length ? emptyTrophies : renderGrid())}
+    {mode === 'grid' && (!listedTrophies.length ? emptyTrophies : renderGrid())}
     {modal?.type === 'group' && <NotebookGroupEditor kind={modal.kind} group={modal.group} notebook={notebook} onClose={() => setModal(null)} onDelete={modal.group && emptyGroup(modal.kind, modal.group.id) ? () => setModal({ type: 'delete-group', kind: modal.kind, group: modal.group }) : null} onSave={fields => save({ ...notebook, [modal.kind]: modal.group ? notebook[modal.kind].map(group => group.id === modal.group.id ? { ...group, ...fields } : group) : [...notebook[modal.kind], { id: uid(), ...fields }] })} />}
     {modal?.type === 'item' && <NotebookItemEditor {...modal} notebook={notebook} onClose={() => setModal(null)} onSave={editItems} onDelete={modal.item ? () => setModal({ type: 'delete-item', item: modal.item }) : null} />}
     {modal?.type === 'duplicate-item' && <DuplicateNotebookItem item={modal.item} notebook={notebook} onClose={() => setModal(null)} onSave={duplicateItems} />}

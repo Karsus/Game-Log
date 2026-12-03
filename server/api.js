@@ -7,6 +7,7 @@ const { deleteGameWithRelations } = require('./domain/game-deletion')
 const { normalizeNotebook } = require('./domain/notebook')
 const { assertGameAvailable, gameIdentityKeys, gameIdentityChanged, gameResponse } = require('./domain/game-identity')
 const { IMAGE_LIMITS } = require('./images')
+const { libraryPage, overviewData } = require('./domain/catalog')
 function createApi({ models: m, metadata, images }) {
   const router = express.Router()
   const userFilter = req => ({ userId: req.session.userId })
@@ -36,13 +37,23 @@ function createApi({ models: m, metadata, images }) {
     })
   }
   router.get('/bootstrap', route(async (req, res) => {
-    const [user, platforms, games, copies, hardware, hunts] = await Promise.all([
+    async function fullCollection() {
+      const [games, copies, hardware, hunts] = await Promise.all([
+        m.LibraryGame.find(userFilter(req)).sort({ createdAt: -1 }).lean(), m.GameCopy.find(userFilter(req)).lean(),
+        m.HardwareUnit.find(userFilter(req)).lean(), m.Hunt.find(userFilter(req)).lean(),
+      ])
+      return { games: games.map(gameResponse), copies, hardware, hunts: hunts.map(huntResponse) }
+    }
+    const [user, platforms, collection] = await Promise.all([
       m.Account.findById(req.session.userId).lean(), m.PlatformRecord.find({ $or: [{ userId: null }, userFilter(req)] }).sort({ name: 1 }).lean(),
-      m.LibraryGame.find(userFilter(req)).sort({ createdAt: -1 }).lean(), m.GameCopy.find(userFilter(req)).lean(),
-      m.HardwareUnit.find(userFilter(req)).lean(), m.Hunt.find(userFilter(req)).lean(),
+      req.query.view === 'library' ? overviewData(m, userFilter(req)) : fullCollection(),
     ])
     if (!user) throw httpError(401, 'Please sign in again')
-    res.json({ user: safeUser(user), platforms, games: games.map(gameResponse), copies, hardware, hunts: hunts.map(huntResponse), metadataAvailable: metadata.configured, imageUploads: { available: images.configured, ...IMAGE_LIMITS } })
+    res.json({ user: safeUser(user), platforms, ...collection, metadataAvailable: metadata.configured, imageUploads: { available: images.configured, ...IMAGE_LIMITS } })
+  }))
+  router.get('/library/page', route(async (req, res) => res.json(await libraryPage(m, userFilter(req), req.query))))
+  router.get('/library/identities', route(async (req, res) => {
+    res.json(await m.LibraryGame.find(userFilter(req)).select('title igdbId').lean())
   }))
   router.get('/metadata/games', route(async (req, res) => {
     const query = v.z.string().trim().min(2).max(100).parse(req.query.q)

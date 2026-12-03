@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, Save, RotateCcw, X, SlidersHorizontal } from 'lucide-react'
 import { useApp } from '../state'
@@ -6,7 +6,8 @@ import { DEFAULT_FILTERS, parseFilters, SERVICE_LABELS, wholeDifficulty } from '
 import { Button, MultiSelect, ErrorMessage, statusOptions } from './ui'
 export function useFilters(scope) {
   const { user } = useApp(), [params, setParams] = useSearchParams()
-  const filters = parseFilters(params.toString(), user.preferences?.[scope], scope), query = params.get('q') || ''
+  const search = params.toString(), defaults = user.preferences?.[scope]
+  const filters = useMemo(() => parseFilters(search, defaults, scope), [search, defaults, scope]), query = params.get('q') || ''
   const current = useRef({ filters, query, search: params.toString() })
   if (current.current.search !== params.toString()) current.current = { filters, query, search: params.toString() }
   function update(next, nextQuery = current.current.query) {

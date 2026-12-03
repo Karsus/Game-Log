@@ -15,3 +15,4 @@
 .copy-details > div { display: block; min-width: 0; margin: 0; }
 .copy-details dd { margin-top: 4px; text-align: left; overflow-wrap: anywhere; }
 .copy-details-notes { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid var(--line); }
+.library-more { display: flex; justify-content: center; margin-top: 20px; }

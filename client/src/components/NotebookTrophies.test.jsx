@@ -68,6 +68,49 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('trophies as first-level tasks', () => {
+  it('hides earned trophy branches across views while keeping completed tasks in unearned trophies', () => {
+    const hunt = fixture()
+    Object.assign(hunt.notebook.trophies[0], { type: 'counter', target: 2, current: 2, sectionIds: ['chapter1'] })
+    hunt.notebook.items.find(entry => entry.id === 'lily').done = true
+    hunt.notebook.trophies[1].done = true
+    hunt.notebook.trophies.push({ id: 'standalone', title: 'Already earned', done: true, sectionIds: ['chapter1'] })
+    hunt.notebook.items.push(task('compass', 'Find the compass', { trophyId: 'other' }))
+    render(<Notebook hunt={hunt} />)
+    const taskProgress = screen.getByRole('group', { name: 'Task completion' }).textContent
+    fireEvent.click(screen.getByRole('button', { name: 'Hide completed trophies' }))
+
+    for (const view of ['General', 'Sections', 'Grid']) {
+      chooseView(view)
+      expect(screen.queryByRole('checkbox', { name: 'Trophy earned: Already earned' })).toBeNull()
+      expect(screen.queryByRole('checkbox', { name: 'Trophy earned: Explorer' })).toBeNull()
+      expect(item('map')).toBeNull()
+      expect(item('compass')).toBeNull()
+      expect(screen.getByRole('checkbox', { name: 'White lily' }).checked).toBe(true)
+      expect(screen.getByRole('checkbox', { name: 'Red roses' }).checked).toBe(false)
+      expect(screen.getByRole('group', { name: 'Task completion' }).textContent).toBe(taskProgress)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show completed trophies' }))
+    expect(screen.getByRole('checkbox', { name: 'Trophy earned: Already earned' }).checked).toBe(true)
+    expect(item('map')).toBeTruthy()
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('hides the last trophy as soon as it is earned and can show it again', async () => {
+    const hunt = fixture()
+    hunt.notebook.trophies = [hunt.notebook.trophies[0]]
+    hunt.notebook.items = []
+    render(<Notebook hunt={hunt} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide completed trophies' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Trophy earned: Flowers' }))
+    await expectSaves()
+    expect(screen.getByText('All trophies earned')).toBeTruthy()
+    expect(screen.queryByRole('checkbox', { name: 'Trophy earned: Flowers' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show completed trophies' }))
+    expect(screen.getByRole('checkbox', { name: 'Trophy earned: Flowers' }).checked).toBe(true)
+    expect(api).toHaveBeenCalledTimes(1)
+  })
+
   it('creates a linked counter trophy directly without a redundant task and shares its progress across views', async () => {
     const hunt = fixture()
     hunt.notebook.trophies = []

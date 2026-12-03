@@ -4,11 +4,11 @@ import { activeCopy } from '../lib/domain'
 import { subscriptionAccess } from '../lib/memberships'
 import { storefrontLabel } from '../lib/storefronts'
 
-export default function GameAccess({ game, platformId, includeOwnership = true, includeCopyDetails = false, hidePcStorefronts = false, activeOnly = false }) {
+export default function GameAccess({ game, platformId, activeCopies, includeOwnership = true, includeCopyDetails = false, hidePcStorefronts = false, activeOnly = false }) {
   const { data, user, membershipNow } = useApp()
-  const copies = includeOwnership ? data.copies.filter(copy =>
+  const copies = activeCopies ?? (includeOwnership ? data.copies.filter(copy =>
     copy.gameId === game._id && (!platformId || copy.platformId === platformId) && activeCopy(copy)
-  ) : []
+  ) : [])
   const owned = copies.length > 0
   const formats = includeCopyDetails ? ['physical', 'digital'].filter(format => copies.some(copy => copy.format === format)) : []
   const badgeCopies = hidePcStorefronts ? copies.filter(copy => copy.platformId !== 'pc') : copies
