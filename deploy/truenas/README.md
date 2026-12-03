@@ -2,6 +2,16 @@
 
 Push day-to-day work to `Dev`. When you want to offer a TrueNAS update, merge a pull request with **base `Publish/Online`** and **compare `Dev`**. Every push to `Publish/Online` runs the tests and builds a Linux amd64 image if they pass. A successful build of the current branch head publishes `ghcr.io/karsus/game-log:stable` and `sha-<full-commit-id>` for that same image. GitHub keeps the three most recent published builds. The workflow needs package admin access for retention. GitHub normally grants this to the repository that first publishes the package.
 
+## Promote from PowerShell
+
+Push the commits you want on `Dev`, then run the following from the repository root.
+
+```powershell
+.\Publish-GameLog.ps1
+```
+
+Add `-WhatIf` to fetch both branch tips and preview the promotion. The script uses the pushed `Dev` commit, fast-forwards `Publish/Online` when possible, and creates a merge commit if the branches have diverged and merge cleanly. A conflict or a concurrent change to the publish branch stops the push. An up-to-date branch skips the build.
+
 ## First install
 
 Use the TrueNAS Apps screen to install `game-log` as a custom YAML app. Use `compose.yaml` as the template. Replace the Compose variables with the actual NAS LAN address, HTTPS port and absolute path to a private server environment file before pasting the YAML into the TrueNAS editor. The default HTTPS port is 24443. For a private GHCR package, configure a registry login for `ghcr.io` in Apps using a credential with package read access.
