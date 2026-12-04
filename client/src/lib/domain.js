@@ -4,8 +4,9 @@ export const STATUS_LABELS = { planned: 'Planned', 'in-progress': 'In progress',
 export const STATUS_ORDER = ['priority', 'in-progress', 'planned', 'completed', 'dropped']
 export const SERVICE_LABELS = { none: 'No achievement service', playstation: 'PlayStation', xbox: 'Xbox', steam: 'Steam', epic: 'Epic Games', gog: 'GOG', nintendo: 'Nintendo', custom: 'Custom' }
 export const DEFAULT_FILTERS = { platforms: [], service: '', ownership: 'all', status: '', difficulty: '', format: '', sort: 'hours', direction: 'asc' }
+const CATALOG_DEFAULTS = { ...DEFAULT_FILTERS, ownership: 'library', sort: 'title' }
 export const activeCopy = copy => ['owned', 'lent'].includes(copy.state)
-export const isWishlist = game => game.wishlist || game.wishlistPlatforms?.length > 0
+export const isWishlist = game => game.wishlist === true || game.wishlistPlatforms?.length > 0
 export const wholeDifficulty = value => typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 10 ? Math.round(value) : null
 export const platformName = (data, id) => data.platforms.find(p => p._id === id)?.name || id
 export const completionLabel = hunt => hunt.goal === 'platinum' && hunt.hasPlatinum ? 'Platinumed' : hunt.goal === 'manual' ? 'Completed' : 'Achievements completed'
@@ -21,9 +22,11 @@ export function matchesOwnership(owned, wished, filter, subscriptions = []) {
 }
 export function catalogGames(data, filters, query = '') {
   const selected = new Set(filters.platforms)
-  const owned = new Set(), withFormat = new Set(), hunted = new Set()
+  const ownedTitles = new Set(), owned = new Set(), withFormat = new Set(), hunted = new Set()
   for (const copy of data.copies) {
-    if (!activeCopy(copy) || (selected.size && !selected.has(copy.platformId))) continue
+    if (!activeCopy(copy)) continue
+    ownedTitles.add(copy.gameId)
+    if (selected.size && !selected.has(copy.platformId)) continue
     owned.add(copy.gameId)
     if (copy.format === filters.format) withFormat.add(copy.gameId)
   }
@@ -32,10 +35,12 @@ export function catalogGames(data, filters, query = '') {
   }
   const search = query.toLowerCase()
   return data.games.filter(g => {
-    const wishedPlatform = g.wishlistPlatforms.some(id => !selected.size || selected.has(id))
+    const wishedPlatform = selected.size ? g.wishlistPlatforms?.some(id => selected.has(id)) : isWishlist(g)
     const onPlatform = !selected.size || owned.has(g._id) || hunted.has(g._id) || wishedPlatform || g.releases.some(r => selected.has(r.platformId))
+    const includeOwnership = filters.ownership === 'library' ? ownedTitles.has(g._id) || !isWishlist(g)
+      : matchesOwnership(owned.has(g._id), wishedPlatform, filters.ownership, gameSubscriptions(g))
     return onPlatform && g.title.toLowerCase().includes(search) && (!filters.format || withFormat.has(g._id))
-      && matchesOwnership(owned.has(g._id), g.wishlist || wishedPlatform, filters.ownership, gameSubscriptions(g))
+      && includeOwnership
   }).sort((a, b) => (filters.sort === 'added' ? new Date(a.createdAt) - new Date(b.createdAt) : a.title.localeCompare(b.title)) * (filters.direction === 'desc' ? -1 : 1) || a.title.localeCompare(b.title))
 }
 export function groupHunts(data, filters = DEFAULT_FILTERS, query = '') {
@@ -47,7 +52,8 @@ export function groupHunts(data, filters = DEFAULT_FILTERS, query = '') {
     if (filters.service && filters.service !== hunt.service || filters.status && filters.status !== hunt.status) continue
     const estimate = wholeDifficulty(hunt.expectedDifficulty), difficulty = estimate == null ? 'unknown' : String(estimate)
     if (filters.difficulty && filters.difficulty !== difficulty) continue
-    const owned = ownership(data, game._id, hunt.platformId), wished = game.wishlist || game.wishlistPlatforms.includes(hunt.platformId)
+    const owned = ownership(data, game._id, hunt.platformId)
+    const wished = game.wishlistPlatforms?.length ? game.wishlistPlatforms.includes(hunt.platformId) : game.wishlist === true
     const subscriptions = gameSubscriptions(game)
     if (!matchesOwnership(owned, wished, filters.ownership, subscriptions)) continue
     const row = { ...hunt, expectedDifficulty: estimate, game, owned, wished, subscriptions }
@@ -86,7 +92,8 @@ export function notebookProgress(notebook) {
   }
 }
 export function parseFilters(search, defaults, scope) {
-  const base = { ...DEFAULT_FILTERS, ...(scope === 'catalog' ? { sort: 'title' } : {}), ...defaults }
+  const scopeDefaults = scope === 'catalog' ? CATALOG_DEFAULTS : DEFAULT_FILTERS
+  const base = { ...scopeDefaults, ...defaults }
   const params = new URLSearchParams(search)
   if (params.has('platforms')) base.platforms = params.get('platforms').split(',').filter(Boolean)
   for (const key of ['service', 'ownership', 'status', 'difficulty', 'format', 'sort', 'direction']) if (params.has(key)) base[key] = params.get(key)
@@ -94,7 +101,7 @@ export function parseFilters(search, defaults, scope) {
   if (!['hours', 'status', 'added', 'title'].includes(base.sort)) base.sort = scope === 'catalog' ? 'title' : 'hours'
   if (scope === 'catalog' && !['title', 'added'].includes(base.sort)) base.sort = 'title'
   if (!Object.keys(SERVICE_LABELS).includes(base.service)) base.service = ''
-  if (!['all', 'owned', 'wishlist', 'unowned', 'subscription', 'ps-plus', ...Object.keys(SUBSCRIPTION_LABELS)].includes(base.ownership)) base.ownership = 'all'
+  if (![scopeDefaults.ownership, 'all', 'owned', 'wishlist', 'unowned', 'subscription', 'ps-plus', ...Object.keys(SUBSCRIPTION_LABELS)].includes(base.ownership)) base.ownership = scopeDefaults.ownership
   if (!Object.keys(STATUS_LABELS).includes(base.status)) base.status = ''
   if (base.difficulty !== 'unknown' && base.difficulty !== '') base.difficulty = wholeDifficulty(Number(base.difficulty)) == null ? '' : String(wholeDifficulty(Number(base.difficulty)))
   if (!['', 'physical', 'digital'].includes(base.format)) base.format = ''

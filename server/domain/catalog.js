@@ -1,9 +1,10 @@
-const { z, filter, objectId } = require('./validation')
+const { z, catalogFilter, objectId } = require('./validation')
 const { httpError } = require('./security')
 const { GAME_PASS_TIERS, PS_PLUS_TIERS } = require('./memberships')
 
 const active = { $in: ['owned', 'lent'] }
 const gameFields = 'title cover releases.platformId wishlist wishlistPlatforms createdAt rating subscriptions'
+const wishlistConditions = [{ wishlist: true }, { 'wishlistPlatforms.0': { $exists: true } }]
 const copyFields = 'gameId platformId state format storefront storefrontOther'
 const size = 24
 
@@ -20,23 +21,25 @@ function afterGame(token, byDate, direction) {
 }
 
 async function libraryPage(models, owner, query) {
-  const filters = filter.parse({ ...query, platforms: query.platforms ? z.string().parse(query.platforms).split(',') : [] })
+  const filters = catalogFilter.parse({ ...query, platforms: query.platforms ? z.string().parse(query.platforms).split(',') : [] })
   const search = z.string().parse(query.q ?? '')
   const { platforms, ownership, format } = filters
   const terms = [owner]
   if (search) terms.push({ title: { $regex: RegExp.escape(search), $options: 'i' } })
   const platform = platforms.length ? { platformId: { $in: platforms } } : {}
   const copies = { ...owner, ...platform, state: active }
-  const wished = platforms.length ? { wishlistPlatforms: { $in: platforms } } : { 'wishlistPlatforms.0': { $exists: true } }
-  const [ownedIds, huntedIds, formatIds] = await Promise.all([
+  const wished = platforms.length ? { wishlistPlatforms: { $in: platforms } } : { $or: wishlistConditions }
+  const [ownedIds, huntedIds, formatIds, ownedTitles] = await Promise.all([
     platforms.length || ['owned', 'unowned'].includes(ownership) ? models.GameCopy.distinct('gameId', copies) : [],
     platforms.length ? models.Hunt.distinct('gameId', { ...owner, ...platform }) : [],
     format ? models.GameCopy.distinct('gameId', { ...copies, format }) : [],
+    ownership === 'library' ? models.GameCopy.distinct('gameId', { ...owner, state: active }) : [],
   ])
   if (platforms.length) terms.push({ $or: [{ 'releases.platformId': { $in: platforms } }, wished, { _id: { $in: [...ownedIds, ...huntedIds] } }] })
   if (format) terms.push({ _id: { $in: formatIds } })
   if (ownership === 'owned' || ownership === 'unowned') terms.push({ _id: { [ownership === 'owned' ? '$in' : '$nin']: ownedIds } })
-  else if (ownership === 'wishlist') terms.push({ $or: [{ wishlist: true }, wished] })
+  else if (ownership === 'wishlist') terms.push(wished)
+  else if (ownership === 'library') terms.push({ $or: [{ $nor: wishlistConditions }, { _id: { $in: ownedTitles } }] })
   else if (ownership === 'subscription') terms.push({ 'subscriptions.0': { $exists: true } })
   else if (ownership !== 'all') {
     const services = ownership === 'game-pass' ? ['game-pass', ...GAME_PASS_TIERS] : ownership === 'ps-plus' ? PS_PLUS_TIERS : [ownership]
@@ -76,7 +79,7 @@ async function overviewData(models, owner) {
     models.LibraryGame.find(owner).sort({ createdAt: -1, _id: 1 }).limit(6).select('title cover releaseYear').lean(),
     current('in-progress'), current('priority'), inventory(models.GameCopy, '$gameId'), inventory(models.HardwareUnit, '$platformId'),
     models.Hunt.countDocuments({ ...owner, status: 'completed' }), models.Hunt.countDocuments({ ...owner, 'completion.platinum': true }),
-    models.LibraryGame.countDocuments({ ...owner, $or: [{ wishlist: true }, { 'wishlistPlatforms.0': { $exists: true } }] }), models.LibraryGame.countDocuments(owner),
+    models.LibraryGame.countDocuments({ ...owner, $or: wishlistConditions }), models.LibraryGame.countDocuments(owner),
   ])
   const hunts = [...inProgress, ...priority].slice(0, 4)
   const otherIds = hunts.map(h => h.gameId).filter(id => !recent.some(g => String(g._id) === String(id)))

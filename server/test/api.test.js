@@ -71,6 +71,39 @@ test('overview and catalog pages return bounded account data and filter outside 
   await player.agent.get('/api/library/page?after=invalid').expect(400)
   await request(app).get('/api/library/page').expect(401)
 })
+test('wishlist filters and dashboard counts follow the platform list when editing a legacy game', async () => {
+  const player = await account('wishlist-platforms@example.com')
+  const game = (await send(player, 'post', '/api/games', { title: 'Cross-platform game', releases: [{ platformId: 'ps5' }], wishlist: true }).expect(201)).body
+  const page = query => player.agent.get('/api/library/page').query(query || {}).expect(200)
+  const overview = () => player.agent.get('/api/bootstrap?view=library').expect(200)
+  await send(player, 'patch', `/api/games/${game._id}`, { notes: 'Still deciding on a platform', wishlistPlatforms: [] }).expect(200)
+  const [unspecified] = (await page({ ownership: 'wishlist' })).body.games
+  assert.equal(unspecified.wishlist, true)
+  assert.deepEqual(unspecified.wishlistPlatforms, [])
+  assert.equal((await page()).body.total, 0)
+  assert.equal((await overview()).body.overview.wished, 1)
+  await send(player, 'patch', `/api/games/${game._id}`, { wishlistPlatforms: ['pc'], wishlist: true }).expect(200)
+  assert.equal((await page()).body.total, 0)
+  await send(player, 'post', '/api/copies', { gameId: game._id, platformId: 'ps5', format: 'physical' }).expect(201)
+  assert.equal((await page()).body.total, 1)
+  assert.equal((await page({ ownership: 'library', platforms: 'pc' })).body.total, 1)
+  assert.equal((await page({ ownership: 'all' })).body.total, 1)
+  assert.equal((await page({ ownership: 'owned' })).body.total, 1)
+  assert.equal((await page({ ownership: 'wishlist', platforms: 'ps5' })).body.total, 0)
+  const wishlisted = await page({ ownership: 'wishlist', platforms: 'pc' })
+  assert.deepEqual(wishlisted.body.games.map(g => g.wishlistPlatforms), [['pc']])
+  assert.equal((await overview()).body.overview.wished, 1)
+  await send(player, 'patch', `/api/games/${game._id}`, { wishlistPlatforms: [] }).expect(200)
+  assert.equal((await page({ ownership: 'wishlist' })).body.total, 0)
+  assert.equal((await page()).body.total, 1)
+  const { wished, ownedTitles } = (await overview()).body.overview
+  assert.equal(wished, 0)
+  assert.equal(ownedTitles, 1)
+  const saved = (await player.agent.get('/api/bootstrap').expect(200)).body.games[0]
+  assert.deepEqual(saved.wishlistPlatforms, [])
+  assert.equal(saved.wishlist, false)
+})
+
 test('production sessions require HTTPS unless the HTTP origin is explicitly enabled', async t => {
   const site = 'http://192.0.2.10:24050'
   async function productionApp(settings) {

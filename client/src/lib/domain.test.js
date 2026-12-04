@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupHunts, DEFAULT_FILTERS, catalogGames, parseFilters, notebookProgress, itemDone, trophyDone, trophyObjectiveDone, ownership, activeCopy, gameSubscriptions, subscriptionLabels, accessLabel } from './domain'
+import { groupHunts, DEFAULT_FILTERS, catalogGames, parseFilters, notebookProgress, itemDone, trophyDone, trophyObjectiveDone, ownership, activeCopy, isWishlist, gameSubscriptions, subscriptionLabels, accessLabel } from './domain'
 import { csv } from './api'
 const games = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Hidden'].map((title, i) => ({ _id: `g${i}`, title, showOnBoard: i !== 5, wishlistPlatforms: i === 1 ? ['ps5'] : [], releases: [{ platformId: i === 2 ? 'ps4' : 'ps5' }], createdAt: `2026-01-0${i + 1}` }))
 const hunts = [
@@ -58,6 +58,21 @@ describe('catalog and preferences', () => {
   it('supports platform and wishlist filters in the catalog', () => {
     expect(catalogGames(data, { ...DEFAULT_FILTERS, platforms: ['ps4'], sort: 'title' }).map(g => g.title)).toEqual(['Gamma'])
     expect(catalogGames(data, { ...DEFAULT_FILTERS, ownership: 'wishlist' }).map(g => g.title)).toEqual(['Beta'])
+  })
+  it('uses the remaining wishlist platforms for tags, catalog filters and hunt rows', () => {
+    const filters = { ...DEFAULT_FILTERS, ownership: 'wishlist' }
+    const legacy = { ...games[0], wishlist: true, wishlistPlatforms: ['pc'] }
+    const collection = { ...data, games: [legacy] }
+    expect(isWishlist(legacy)).toBe(true)
+    expect(catalogGames(collection, { ...filters, platforms: ['ps5'] })).toEqual([])
+    expect(groupHunts(collection, filters).flatMap(group => group.rows.map(row => row.platformId))).toEqual(['pc'])
+
+    const unspecified = { ...legacy, wishlistPlatforms: [] }
+    expect(catalogGames({ ...collection, games: [unspecified] }, filters)).toEqual([unspecified])
+    const cleared = { ...unspecified, wishlist: false }
+    expect(isWishlist(cleared)).toBe(false)
+    expect(catalogGames({ ...collection, games: [cleared] }, filters)).toEqual([])
+    expect(groupHunts({ ...collection, games: [cleared] }, filters)).toEqual([])
   })
 })
 describe('subscription access', () => {

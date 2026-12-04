@@ -116,12 +116,14 @@ const notebook = z.preprocess((input, ctx) => {
   try { return normalizeNotebook(input) }
   catch (error) { ctx.addIssue({ code: 'custom', message: error.message }); return z.NEVER }
 }, notebookV2)
+const ownership = z.enum(['all', 'owned', 'wishlist', 'unowned', 'subscription', 'ps-plus', ...SUBSCRIPTION_SERVICES])
 const filter = z.object({
   platforms: z.array(id).max(100).default([]), service: z.enum(['', ...SERVICES]).default(''),
-  ownership: z.enum(['all', 'owned', 'wishlist', 'unowned', 'subscription', 'ps-plus', ...SUBSCRIPTION_SERVICES]).default('all'), status: z.enum(['', ...STATUSES]).default(''),
+  ownership: ownership.default('all'), status: z.enum(['', ...STATUSES]).default(''),
   difficulty: z.string().regex(/^(|unknown|10|[1-9])$/).default(''),
   format: z.enum(['', 'physical', 'digital']).default(''),
   sort: z.enum(['hours', 'status', 'added', 'title']).default('hours'), direction: z.enum(['asc', 'desc']).default('asc'),
 })
-const preferences = z.object({ theme: z.enum(['dark', 'light']).default('dark'), catalog: filter.nullable().default(null), hunts: filter.nullable().default(null) })
-module.exports = { z, objectId, platform, game, copy, hardware, hunt, notebook, preferences, filter, memberships, membershipUpdate }
+const catalogFilter = filter.extend({ ownership: ownership.or(z.literal('library')).default('library') })
+const preferences = z.object({ theme: z.enum(['dark', 'light']).default('dark'), catalog: catalogFilter.nullable().default(null), hunts: filter.nullable().default(null) })
+module.exports = { z, objectId, platform, game, copy, hardware, hunt, notebook, preferences, filter, catalogFilter, memberships, membershipUpdate }
