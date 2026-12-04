@@ -41,6 +41,11 @@ export default function Library() {
     catch (e) { setActionError(e.message) }
     finally { setAction('') }
   }
+  function cardPlatforms(game, copies) {
+    if (copies.length) return platforms(copies, true)
+    if (isWishlist(game)) return (game.wishlistPlatforms ?? []).map(id => platformName(data, id)).join(' · ')
+    return game.releases.slice(0, 2).map(r => platformName(data, r.platformId)).join(' · ') || 'Add a platform'
+  }
   async function exportCsv() {
     setAction('export'); setActionError('')
     try {
@@ -73,7 +78,7 @@ export default function Library() {
       {entries.map(({ game, copies }) => <Link className="game-card" key={game._id} to={`/games/${game._id}`}>
         <Cover game={game} /><div className="game-card-info">
           <div className="game-tags"><GameAccess game={game} activeCopies={copies} includeCopyDetails hidePcStorefronts activeOnly />{isWishlist(game) && <Heart size={13} aria-label="Wishlisted" />}</div>
-          <h3>{game.title}</h3><p>{platforms(copies, true) || game.releases.slice(0, 2).map(r => platformName(data, r.platformId)).join(' · ') || 'Add a platform'}</p>
+          <h3>{game.title}</h3><p>{cardPlatforms(game, copies)}</p>
         </div>
       </Link>)}
     </div> : <div className="table-wrap"><table>
