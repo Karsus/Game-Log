@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
 import { CopyEditor, GameEditor, HardwareEditor, HuntEditor } from './editors'
 import { api } from '../lib/api'
 
@@ -126,6 +126,53 @@ it('adds subscription access to a legacy game while preserving notes, wishlist a
   await waitFor(() => expect(close).toHaveBeenCalledOnce())
   expect(context.mutate.mock.calls[0][2]).toMatchObject({ notes: original.notes, wishlist: true, wishlistPlatforms: ['ps5'], cover: game.cover, subscriptions: [{ service: 'ps-plus-basic' }] })
   expect(original.subscriptions).toBeUndefined()
+})
+
+it('adds a new game to the wishlist without a platform preference', async () => {
+  const close = vi.fn()
+  render(<GameEditor onClose={close} />)
+  fireEvent.change(screen.getByLabelText('Game title'), { target: { value: 'Undecided game' } })
+  const choices = within(screen.getByRole('group', { name: 'Wishlist platforms' }))
+  const ps5 = choices.getByRole('checkbox', { name: 'PlayStation 5' })
+  fireEvent.click(ps5)
+  fireEvent.click(choices.getByRole('checkbox', { name: 'No platform preference' }))
+  expect(ps5.checked).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Add to library' }))
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(context.mutate).toHaveBeenCalledWith('/games', 'POST', expect.objectContaining({ wishlist: true, wishlistPlatforms: [] }), 'Game added')
+})
+
+it('replaces No platform preference with a specific platform when editing a wishlisted game', async () => {
+  const close = vi.fn()
+  render(<GameEditor game={{ ...game, wishlist: true }} onClose={close} />)
+  const choices = within(screen.getByRole('group', { name: 'Wishlist platforms' }))
+  const undecided = choices.getByRole('checkbox', { name: 'No platform preference' })
+  expect(undecided.checked).toBe(true)
+  fireEvent.click(choices.getByRole('checkbox', { name: 'PlayStation 5' }))
+  expect(undecided.checked).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Save game' }))
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(context.mutate.mock.calls[0][2]).toMatchObject({ wishlist: false, wishlistPlatforms: ['ps5'] })
+})
+
+it.each([['two selected platforms', ['ps5', 'pc']], ['no selected platform', []]])('clears a saved wishlist mark with %s only when the game is saved', async (_, wishlistPlatforms) => {
+  context.data.platforms.push({ _id: 'pc', name: 'PC' })
+  const releases = [{ platformId: 'ps5', date: '' }]
+  const close = vi.fn()
+  render(<GameEditor game={{ ...game, releases, wishlist: true, wishlistPlatforms }} onClose={close} />)
+  const choices = within(screen.getByRole('group', { name: 'Wishlist platforms' }))
+  const clear = choices.getByRole('button', { name: 'Uncheck all' })
+  expect(screen.queryByRole('checkbox', { name: 'On my wishlist' })).toBeNull()
+  expect(choices.queryAllByRole('checkbox', { checked: true })).toHaveLength(wishlistPlatforms.length || 1)
+  expect(choices.getByRole('checkbox', { name: 'No platform preference' }).checked).toBe(wishlistPlatforms.length === 0)
+  expect(clear.disabled).toBe(false)
+  fireEvent.click(clear)
+  expect(choices.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
+  expect(clear.disabled).toBe(true)
+  expect(context.mutate).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Save game' }))
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(context.mutate.mock.calls[0][2]).toMatchObject({ wishlist: false, wishlistPlatforms: [], releases })
 })
 
 it('retains Basic monthly games while replacing Extra catalog access with Premium', async () => {

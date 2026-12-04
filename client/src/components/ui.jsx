@@ -3,9 +3,9 @@ import { X, Gamepad2, AlertCircle, LoaderCircle, Check, ChevronDown } from 'luci
 import { STATUS_LABELS, huntLabel } from '../lib/domain'
 import DateInput from './DateInput'
 export function Button({ children, variant = 'secondary', className = '', busy, ...props }) { return <button className={`button ${variant} ${className}`} {...props} disabled={props.disabled || busy}>{busy && <LoaderCircle className="spin" size={16} />}{children}</button> }
-export function Field({ label, hint, children, className = '' }) {
+export function Field({ label, hint, children, action, className = '' }) {
   const group = children?.type === ChoiceGrid
-  return group ? <div className={`field ${className}`} role="group" aria-label={label}><span>{label}</span>{children}{hint && <small>{hint}</small>}</div> : <label className={`field ${className}`}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
+  return group ? <div className={`field ${className}`} role="group" aria-label={label}><span className={action ? 'field-heading' : undefined}>{label}{action}</span>{children}{hint && <small>{hint}</small>}</div> : <label className={`field ${className}`}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
 }
 export function ErrorMessage({ children }) { return children ? <div className="error" role="alert"><AlertCircle size={17} /><span>{children}</span></div> : null }
 export function Empty({ icon: Icon = Gamepad2, title, children, action }) { return <div className="empty"><span className="empty-icon"><Icon size={30} /></span><h3>{title}</h3><p>{children}</p>{action}</div> }
@@ -48,7 +48,7 @@ export function Cover({ game, small = false }) {
 export function Status({ hunt }) { return <span className={`status ${hunt.status}`}><i />{huntLabel(hunt)}</span> }
 export function Progress({ done, total }) { const percentage = total ? Math.min(100, Math.round(done / total * 100)) : 0; return <div className="progress-wrap"><div className="progress" role="progressbar" aria-valuenow={percentage} aria-valuemin={0} aria-valuemax={100} aria-label="Completion"><span style={{ width: `${percentage}%` }} /></div><small>{done} / {total ?? '—'}</small></div> }
 export function MultiSelect({ label, options, value, onChange }) { return <details className="multi-select"><summary>{label}{value.length > 0 && <span className="count">{value.length}</span>}<ChevronDown size={14} /></summary><div className="multi-menu">{options.map(option => <label key={option.value}><input type="checkbox" checked={value.includes(option.value)} onChange={e => onChange(e.target.checked ? [...value, option.value] : value.filter(v => v !== option.value))} />{option.label}</label>)}{!options.length && <span>No options</span>}</div></details> }
-export function ChoiceGrid({ options, value, onChange }) { return <div className="choice-grid">{options.map(option => <label key={option.value} className={value.includes(option.value) ? 'chosen' : ''}><input type="checkbox" checked={value.includes(option.value)} onChange={e => onChange(e.target.checked ? [...value, option.value] : value.filter(v => v !== option.value))} />{option.label}</label>)}</div> }
+export function ChoiceGrid({ options, value, onChange, children }) { return <div className="choice-grid">{children}{options.map(option => <label key={option.value} className={value.includes(option.value) ? 'chosen' : ''}><input type="checkbox" checked={value.includes(option.value)} onChange={e => onChange(e.target.checked ? [...value, option.value] : value.filter(v => v !== option.value))} />{option.label}</label>)}</div> }
 export function PageHeading({ eyebrow, title, children, actions }) { return <header className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{children && <p>{children}</p>}</div><div className="heading-actions">{actions}</div></header> }
 export function FormField({ name, label, values, set, setValues: _setValues, type = 'text', options, ...props }) {
   if (type === 'checkbox') return <label className="check-label"><input type="checkbox" checked={!!values[name]} onChange={e => set(name, e.target.checked)} {...props} />{label}</label>

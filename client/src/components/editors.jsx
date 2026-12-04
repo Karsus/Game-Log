@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Search, Plus, X } from 'lucide-react'
 import { useApp } from '../state'
 import { api } from '../lib/api'
-import { SERVICE_LABELS, SUBSCRIPTION_LABELS, platformName, wholeDifficulty } from '../lib/domain'
+import { SERVICE_LABELS, SUBSCRIPTION_LABELS, isWishlist, platformName, wholeDifficulty } from '../lib/domain'
 import { storefrontOptions, copyStorefrontFields } from '../lib/storefronts'
 import { FormModal, FormField, Field, Button, Cover, ChoiceGrid, ErrorMessage, statusOptions } from './ui'
 import ImageField, { useImageInput } from './ImageField'
@@ -19,8 +19,8 @@ function AcquisitionFields({ form }) { return <><div className="form-grid"><Inpu
   ['condition', 'Condition', 'text', { options: options(['unknown', 'new', 'excellent', 'good', 'fair', 'poor']) }], ['state', 'Ownership state', 'text', { options: options(['owned', 'lent', 'sold', 'lost']) }], ['location', 'Storage location'],
   ['lentTo', 'Lent to'],
 ]} /></div><FormField name="notes" label="Personal notes" type="textarea" {...form} /></> }
-export function GameEditor({ game, onClose, knownGames, wishlist = false }) {
-  const { data, mutate } = useApp(), form = useFields({ title: '', description: '', cover: '', developer: '', publisher: '', genres: [], releaseYear: null, releases: [], igdbId: null, sourceUrl: '', wishlist, wishlistPlatforms: [], subscriptions: [], rating: null, notes: '', ...game })
+export function GameEditor({ game, onClose, knownGames }) {
+  const { data, mutate } = useApp(), form = useFields({ title: '', description: '', cover: '', developer: '', publisher: '', genres: [], releaseYear: null, releases: [], igdbId: null, sourceUrl: '', wishlistPlatforms: [], subscriptions: [], rating: null, notes: '', ...game })
   const cover = useImageInput(game?.cover || '', data.imageUploads)
   const [query, setQuery] = useState(''), [results, setResults] = useState([]), [searching, setSearching] = useState(false), [searchError, setSearchError] = useState(''), [searched, setSearched] = useState(false)
   const [serverConflict, setServerConflict] = useState(null)
@@ -41,6 +41,10 @@ export function GameEditor({ game, onClose, knownGames, wishlist = false }) {
     }
   }
   const selected = [...new Set(form.values.releases.map(r => r.platformId))]
+  function setWishlistPlatforms(wishlistPlatforms, wishlist = false) {
+    form.setValues(old => ({ ...old, wishlist, wishlistPlatforms }))
+  }
+  const noPlatformPreference = form.values.wishlist === true && !form.values.wishlistPlatforms.length
   return <FormModal title={game ? 'Edit game' : 'Add a game'} subtitle="One game, all your platforms. Track subscription access here; add owned copies and hunts after saving." onClose={onClose} onSubmit={save} submitDisabled={!!conflict} renderError={error => error.code === 'DUPLICATE_GAME' ? null : error.message} wide label={game ? 'Save game' : 'Add to library'}>
     {!game && <div className="lookup"><Field label="Find game details"><div className="input-action"><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search IGDB, e.g. Gladius" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (query.trim().length > 1) search() } }} /><Button type="button" onClick={search} busy={searching} disabled={query.trim().length < 2 || !data.metadataAvailable}><Search size={16} />Search</Button></div></Field>{!data.metadataAvailable && <small>Game lookup is not configured yet. All fields can be entered manually.</small>}<ErrorMessage>{searchError}</ErrorMessage>{results.length > 0 && <div className="lookup-results">{results.map(result => <button key={result.igdbId} type="button" onClick={() => pick(result)}><Cover game={result} small /><span><strong>{result.title}</strong><small>{result.releaseYear || 'Year unknown'} · {result.platforms.join(', ')}</small>{findDuplicateGame(knownGames ?? data.games ?? [], result) && <small>Already in your library</small>}</span><Plus size={18} /></button>)}</div>}{searched && !results.length && <p className="muted">No games found. Try another name or enter details below.</p>}</div>}
     <FormField name="title" label="Game title" {...form} required maxLength={200} autoFocus={!!game} />
@@ -52,8 +56,15 @@ export function GameEditor({ game, onClose, knownGames, wishlist = false }) {
     <FormField name="description" label="Description" type="textarea" {...form} />
     <Field label="Released on"><ChoiceGrid value={selected} options={data.platforms.map(p => ({ value: p._id, label: p.name }))} onChange={ids => form.set('releases', ids.map(platformId => form.values.releases.find(r => r.platformId === platformId) || { platformId, date: '' }))} /></Field>
     {!!form.values.releases.length && <details className="form-details"><summary>Release dates by platform</summary><div className="form-grid">{form.values.releases.map((r, i) => <Field key={`${r.platformId}-${i}`} label={platformName(data, r.platformId)}><DateInput aria-label={`${platformName(data, r.platformId)} release date`} value={r.date || ''} onChange={e => form.set('releases', form.values.releases.map((v, j) => j === i ? { ...v, date: e.target.value } : v))} /></Field>)}</div></details>}
-    <FormField name="wishlist" label="On my wishlist" type="checkbox" {...form} />
-    <Field label="Wishlist specific platform versions" hint="You can wishlist another version of a game you already own."><ChoiceGrid value={form.values.wishlistPlatforms} options={data.platforms.map(p => ({ value: p._id, label: p.name }))} onChange={value => form.set('wishlistPlatforms', value)} /></Field>
+    <Field label="Wishlist platforms" hint="Select the platforms you still want a copy for, or choose No platform preference to decide later." action={
+      <Button type="button" disabled={!isWishlist(form.values)} onClick={() => setWishlistPlatforms([])}>Uncheck all</Button>
+    }>
+      <ChoiceGrid value={form.values.wishlistPlatforms} options={data.platforms.map(p => ({ value: p._id, label: p.name }))} onChange={setWishlistPlatforms}>
+        <label className={noPlatformPreference ? 'chosen' : ''}>
+          <input type="checkbox" checked={noPlatformPreference} onChange={e => setWishlistPlatforms([], e.target.checked)} />No platform preference
+        </label>
+      </ChoiceGrid>
+    </Field>
     <FormField name="notes" label="My notes" type="textarea" {...form} />
     {form.values.sourceUrl && <small>Metadata from <a href={form.values.sourceUrl} target="_blank" rel="noreferrer">IGDB</a>. Review and edit before saving.</small>}
   </FormModal>

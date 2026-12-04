@@ -24,7 +24,7 @@ async function start() {
   ]
   for (let index = 0; index < rows.length; index++) {
     const [title, platformId, expectedDifficulty, expectedHours, status, hasPlatinum] = rows[index]
-    const game = await m.LibraryGame.create({ ...v.game.parse({ title, releases: [{ platformId }], showOnBoard: title !== 'Gladius', wishlist: title === 'Hollow Knight', notes: 'Sample record in the disposable demo workspace. Estimates are illustrative.' }), userId: user._id })
+    const game = await m.LibraryGame.create({ ...v.game.parse({ title, releases: [{ platformId }], showOnBoard: title !== 'Gladius', wishlistPlatforms: title === 'Hollow Knight' ? [platformId] : [], notes: 'Sample record in the disposable demo workspace. Estimates are illustrative.' }), userId: user._id })
     if (title !== 'Hollow Knight') await m.GameCopy.create({ ...v.copy.parse({ gameId: String(game._id), platformId, format: index % 2 ? 'digital' : 'physical', storefront: platformId === 'pc' ? 'steam' : '', condition: 'good' }), userId: user._id })
     if (title === 'Gladius') await m.GameCopy.create({ ...v.copy.parse({ gameId: String(game._id), platformId: 'xbox', format: 'digital' }), userId: user._id })
     const service = platformId.startsWith('ps') ? 'playstation' : platformId === 'pc' ? 'steam' : 'none', goal = hasPlatinum ? 'platinum' : service === 'none' ? 'manual' : 'base'

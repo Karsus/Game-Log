@@ -100,6 +100,10 @@ function createApi({ models: m, metadata, images }) {
       const doc = await owned(Model, req.params.id, req)
       const patch = Object.fromEntries(Object.entries(req.body).filter(([key]) => key in schema.shape))
       const existing = JSON.parse(JSON.stringify(doc))
+      if (path === 'games' && Array.isArray(patch.wishlistPlatforms) && !('wishlist' in patch)) {
+        // An unchanged empty list can belong to a game wishlisted without a platform.
+        if (existing.wishlistPlatforms?.length || patch.wishlistPlatforms.length) patch.wishlist = false
+      }
       let value = schema.parse({ ...existing, ...patch, ...(path === 'hunts' ? { completion: { ...existing.completion, ...patch.completion } } : {}) })
       if (path === 'hunts') value = reconcileHunt(value, patch)
       await validateReferences(value, req)

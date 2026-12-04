@@ -7,7 +7,7 @@ function gameIdentityKeys(game) {
 
 function gameResponse(record) {
   const { normalizedTitleKey, igdbIdentity, ...value } = record.toObject ? record.toObject() : record
-  return value
+  return { ...value, wishlistPlatforms: value.wishlistPlatforms ?? [] }
 }
 
 function duplicateGameError(existing, inBackup = false) {
