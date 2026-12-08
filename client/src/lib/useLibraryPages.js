@@ -12,7 +12,7 @@ function pageEntries({ games, copies }) {
   return games.map(game => ({ game, copies: byGame.get(game._id) }))
 }
 
-export function useLibraryPages({ overview, games, copies, hunts }, filters, query) {
+export function useLibraryPages({ overview, games, copies }, filters, query) {
   const readPage = useMemo(() => {
     if (overview) {
       const params = new URLSearchParams({ q: query, platforms: filters.platforms.join(','), ownership: filters.ownership,
@@ -20,12 +20,12 @@ export function useLibraryPages({ overview, games, copies, hunts }, filters, que
       return (after, signal) => api(`/library/page?${params}${after ? `&after=${encodeURIComponent(after)}` : ''}`, 'GET', undefined, { signal })
     }
     // Other screens may already have fetched the collection for this session.
-    const matches = catalogGames({ games, copies, hunts }, filters, query)
+    const matches = catalogGames({ games, copies }, filters, query)
     return offset => {
       const end = offset + PAGE_SIZE
       return { games: matches.slice(offset, end), copies, total: matches.length, nextPage: end < matches.length ? end : null }
     }
-  }, [overview, games, copies, hunts, filters, query])
+  }, [overview, games, copies, filters, query])
   const [page, setPage] = useState(null)
   const next = useRef(null)
   const loadMore = useCallback(() => next.current?.(), [])

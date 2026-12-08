@@ -55,8 +55,19 @@ describe('catalog and preferences', () => {
     expect(defaults.platforms).toEqual(['ps5'])
     expect(parseFilters('groupBy=status', defaults, 'hunts').groupBy).toBeUndefined()
   })
-  it('supports platform and wishlist filters in the catalog', () => {
-    expect(catalogGames(data, { ...DEFAULT_FILTERS, platforms: ['ps4'], sort: 'title' }).map(g => g.title)).toEqual(['Gamma'])
+  it('matches any selected platform with an owned or lent copy', () => {
+    const collection = { ...data, copies: [...data.copies,
+      { gameId: 'g0', platformId: 'pc', state: 'sold' },
+      { gameId: 'g1', platformId: 'ps5', state: 'lost' },
+      { gameId: 'g2', platformId: 'pc', state: 'lent' },
+    ] }
+    const titles = platforms => catalogGames(collection, { ...DEFAULT_FILTERS, platforms }).map(g => g.title)
+    expect(titles(['ps4'])).toEqual([])
+    expect(titles(['ps5'])).toEqual(['Alpha'])
+    expect(titles(['pc'])).toEqual(['Gamma'])
+    expect(titles(['pc', 'ps5'])).toEqual(['Alpha', 'Gamma'])
+  })
+  it('supports wishlist filtering without a selected platform', () => {
     expect(catalogGames(data, { ...DEFAULT_FILTERS, ownership: 'wishlist' }).map(g => g.title)).toEqual(['Beta'])
   })
   it('uses the remaining wishlist platforms for tags, catalog filters and hunt rows', () => {
@@ -119,9 +130,9 @@ describe('subscription access', () => {
 
   it('combines game-wide provider filters with existing platform and copy-format filters', () => {
     expect(catalogIds({ ownership: 'game-pass', platforms: ['ps5'] })).toEqual(['g0'])
-    expect(catalogIds({ ownership: 'game-pass', platforms: ['pc'] })).toEqual(['g0'])
-    expect(catalogIds({ ownership: 'ps-plus', platforms: ['pc'] })).toEqual(['g0'])
-    expect(catalogIds({ ownership: 'unowned', platforms: ['pc'] })).toContain('g0')
+    expect(catalogIds({ ownership: 'game-pass', platforms: ['pc'] })).toEqual([])
+    expect(catalogIds({ ownership: 'ps-plus', platforms: ['pc'] })).toEqual([])
+    expect(catalogIds({ ownership: 'unowned', platforms: ['pc'] })).toEqual([])
     expect(catalogIds({ ownership: 'subscription', platforms: ['ps5'], format: 'physical' })).toEqual(['g0'])
     expect(catalogIds({ ownership: 'subscription', format: 'digital' })).toEqual([])
   })

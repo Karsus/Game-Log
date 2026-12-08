@@ -22,25 +22,22 @@ export function matchesOwnership(owned, wished, filter, subscriptions = []) {
 }
 export function catalogGames(data, filters, query = '') {
   const selected = new Set(filters.platforms)
-  const ownedTitles = new Set(), owned = new Set(), withFormat = new Set(), hunted = new Set()
+  const copyRequired = selected.size > 0 || !!filters.format
+  const matchingCopies = new Set()
   for (const copy of data.copies) {
     if (!activeCopy(copy)) continue
-    ownedTitles.add(copy.gameId)
     if (selected.size && !selected.has(copy.platformId)) continue
-    owned.add(copy.gameId)
-    if (copy.format === filters.format) withFormat.add(copy.gameId)
-  }
-  if (selected.size) {
-    for (const hunt of data.hunts) if (selected.has(hunt.platformId)) hunted.add(hunt.gameId)
+    if (filters.format && filters.format !== copy.format) continue
+    matchingCopies.add(copy.gameId)
   }
   const search = query.toLowerCase()
   return data.games.filter(g => {
+    const owned = matchingCopies.has(g._id)
+    if (copyRequired && !owned) return false
     const wishedPlatform = selected.size ? g.wishlistPlatforms?.some(id => selected.has(id)) : isWishlist(g)
-    const onPlatform = !selected.size || owned.has(g._id) || hunted.has(g._id) || wishedPlatform || g.releases.some(r => selected.has(r.platformId))
-    const includeOwnership = filters.ownership === 'library' ? ownedTitles.has(g._id) || !isWishlist(g)
-      : matchesOwnership(owned.has(g._id), wishedPlatform, filters.ownership, gameSubscriptions(g))
-    return onPlatform && g.title.toLowerCase().includes(search) && (!filters.format || withFormat.has(g._id))
-      && includeOwnership
+    const includeOwnership = filters.ownership === 'library' ? owned || !isWishlist(g)
+      : matchesOwnership(owned, wishedPlatform, filters.ownership, gameSubscriptions(g))
+    return includeOwnership && g.title.toLowerCase().includes(search)
   }).sort((a, b) => (filters.sort === 'added' ? new Date(a.createdAt) - new Date(b.createdAt) : a.title.localeCompare(b.title)) * (filters.direction === 'desc' ? -1 : 1) || a.title.localeCompare(b.title))
 }
 export function groupHunts(data, filters = DEFAULT_FILTERS, query = '') {

@@ -26,22 +26,20 @@ async function libraryPage(models, owner, query) {
   const { platforms, ownership, format } = filters
   const terms = [owner]
   if (search) terms.push({ title: { $regex: RegExp.escape(search), $options: 'i' } })
-  const platform = platforms.length ? { platformId: { $in: platforms } } : {}
-  const copies = { ...owner, ...platform, state: active }
-  const wished = platforms.length ? { wishlistPlatforms: { $in: platforms } } : { $or: wishlistConditions }
-  const [ownedIds, huntedIds, formatIds, ownedTitles] = await Promise.all([
-    platforms.length || ['owned', 'unowned'].includes(ownership) ? models.GameCopy.distinct('gameId', copies) : [],
-    platforms.length ? models.Hunt.distinct('gameId', { ...owner, ...platform }) : [],
-    format ? models.GameCopy.distinct('gameId', { ...copies, format }) : [],
-    ownership === 'library' ? models.GameCopy.distinct('gameId', { ...owner, state: active }) : [],
-  ])
-  if (platforms.length) terms.push({ $or: [{ 'releases.platformId': { $in: platforms } }, wished, { _id: { $in: [...ownedIds, ...huntedIds] } }] })
-  if (format) terms.push({ _id: { $in: formatIds } })
-  if (ownership === 'owned' || ownership === 'unowned') terms.push({ _id: { [ownership === 'owned' ? '$in' : '$nin']: ownedIds } })
-  else if (ownership === 'wishlist') terms.push(wished)
-  else if (ownership === 'library') terms.push({ $or: [{ $nor: wishlistConditions }, { _id: { $in: ownedTitles } }] })
+  const copyRequired = platforms.length > 0 || !!format || ownership === 'owned'
+  if (copyRequired || ownership === 'unowned' || ownership === 'library') {
+    const copies = { ...owner, state: active }
+    if (platforms.length) copies.platformId = { $in: platforms }
+    if (format) copies.format = format
+    const ownedIds = await models.GameCopy.distinct('gameId', copies)
+    const owned = { _id: { $in: ownedIds } }
+    if (copyRequired) terms.push(owned)
+    else if (ownership === 'library') terms.push({ $or: [{ $nor: wishlistConditions }, owned] })
+    if (ownership === 'unowned') terms.push({ _id: { $nin: ownedIds } })
+  }
+  if (ownership === 'wishlist') terms.push(platforms.length ? { wishlistPlatforms: { $in: platforms } } : { $or: wishlistConditions })
   else if (ownership === 'subscription') terms.push({ 'subscriptions.0': { $exists: true } })
-  else if (ownership !== 'all') {
+  else if (!['all', 'library', 'owned', 'unowned'].includes(ownership)) {
     const services = ownership === 'game-pass' ? ['game-pass', ...GAME_PASS_TIERS] : ownership === 'ps-plus' ? PS_PLUS_TIERS : [ownership]
     terms.push({ 'subscriptions.service': { $in: services } })
   }
