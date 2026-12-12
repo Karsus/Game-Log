@@ -13,6 +13,16 @@ export const completionLabel = hunt => hunt.goal === 'platinum' && hunt.hasPlati
 export const huntLabel = hunt => hunt.status === 'completed' ? completionLabel(hunt) : STATUS_LABELS[hunt.status]
 export const gameSubscriptions = game => game.subscriptions || []
 export const subscriptionLabels = game => [...new Set(gameSubscriptions(game).map(subscription => SUBSCRIPTION_LABELS[subscription.service]).filter(Boolean))]
+export function recentGameHunts(hunts) {
+  const ordered = hunts.filter(hunt => hunt.lastProgressAt)
+    .sort((a, b) => b.lastProgressAt.localeCompare(a.lastProgressAt) || a._id.localeCompare(b._id))
+  const games = new Map()
+  for (const hunt of ordered) {
+    if (!games.has(hunt.gameId)) games.set(hunt.gameId, hunt)
+    if (games.size === 4) break
+  }
+  return [...games.values()]
+}
 export function ownership(data, gameId, platformId) {
   return data.copies.some(c => c.gameId === gameId && (!platformId || c.platformId === platformId) && activeCopy(c))
 }

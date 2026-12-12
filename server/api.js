@@ -5,6 +5,7 @@ const { asyncRoute: route, httpError, safeUser, reconcileHunt } = require('./dom
 const { saveHuntWithBoard } = require('./domain/hunt-persistence')
 const { deleteGameWithRelations } = require('./domain/game-deletion')
 const { normalizeNotebook } = require('./domain/notebook')
+const { huntProgressChanged, notebookProgressChanged } = require('./domain/hunt-progress')
 const { assertGameAvailable, gameIdentityKeys, gameIdentityChanged, gameResponse } = require('./domain/game-identity')
 const { IMAGE_LIMITS } = require('./images')
 const { libraryPage, overviewData } = require('./domain/catalog')
@@ -84,6 +85,7 @@ function createApi({ models: m, metadata, images }) {
       }
       if (path === 'hunts') {
         value = reconcileHunt(value, req.body)
+        if (huntProgressChanged(null, value)) value.lastProgressAt = new Date()
         const enableBoard = v.z.boolean().optional().parse(req.body.enableBoard)
         if (enableBoard) {
           const created = await saveOnBoard(async session => {
@@ -105,7 +107,10 @@ function createApi({ models: m, metadata, images }) {
         if (existing.wishlistPlatforms?.length || patch.wishlistPlatforms.length) patch.wishlist = false
       }
       let value = schema.parse({ ...existing, ...patch, ...(path === 'hunts' ? { completion: { ...existing.completion, ...patch.completion } } : {}) })
-      if (path === 'hunts') value = reconcileHunt(value, patch)
+      if (path === 'hunts') {
+        value = reconcileHunt(value, patch)
+        if (huntProgressChanged(existing, value)) value.lastProgressAt = new Date()
+      }
       await validateReferences(value, req)
       const changedGameIdentity = path === 'games' && gameIdentityChanged(existing, value)
       if (changedGameIdentity) {
@@ -129,8 +134,10 @@ function createApi({ models: m, metadata, images }) {
   }
   router.put('/hunts/:id/notebook', route(async (req, res) => {
     const value = v.notebook.parse(req.body)
-    await owned(m.Hunt, req.params.id, req)
-    const doc = await m.Hunt.findOneAndUpdate({ _id: req.params.id, ...userFilter(req), 'notebook.revision': value.revision }, { $set: { notebook: { ...value, revision: value.revision + 1 } }, $inc: { __v: 1 } }, { new: true })
+    const hunt = await owned(m.Hunt, req.params.id, req)
+    const changes = { notebook: { ...value, revision: value.revision + 1 } }
+    if (notebookProgressChanged(normalizeNotebook(hunt.notebook), value)) changes.lastProgressAt = new Date()
+    const doc = await m.Hunt.findOneAndUpdate({ _id: req.params.id, ...userFilter(req), 'notebook.revision': value.revision }, { $set: changes, $inc: { __v: 1 } }, { new: true })
     if (!doc) throw httpError(409, 'This notebook changed in another window. Reload the latest version before saving again.')
     res.json(huntResponse(doc))
   }))

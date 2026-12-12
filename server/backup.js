@@ -6,10 +6,11 @@ const { asyncRoute: route, httpError, reconcileHunt, safeUser } = require('./dom
 const { PLATFORM_CATALOG } = require('./domain/constants')
 const { wholeDifficulty, wholeDifficultyFilter } = require('./domain/difficulty')
 const { normalizeNotebook } = require('./domain/notebook')
+const { huntProgressChanged, notebookProgressChanged } = require('./domain/hunt-progress')
 const { normalizeLegacyStorefront } = require('./domain/storefronts')
 const { assertBackupGameIdentities, assertImportGamesAvailable, gameIdentityKeys, gameResponse } = require('./domain/game-identity')
 const record = (schema, extra = {}) => schema.safeExtend({ _id: v.z.string().min(1).max(100), createdAt: v.z.string().datetime().optional(), ...extra })
-const backupSchema = v.z.object({ version: v.z.literal(1), exportedAt: v.z.string().optional(), platforms: v.z.array(record(v.platform)).max(200), games: v.z.array(record(v.game)).max(5000), copies: v.z.array(record(v.copy)).max(10000), hardware: v.z.array(record(v.hardware)).max(5000), hunts: v.z.array(record(v.hunt, { notebook: v.notebook })).max(5000), preferences: v.preferences, memberships: v.memberships.optional() })
+const backupSchema = v.z.object({ version: v.z.literal(1), exportedAt: v.z.string().optional(), platforms: v.z.array(record(v.platform)).max(200), games: v.z.array(record(v.game)).max(5000), copies: v.z.array(record(v.copy)).max(10000), hardware: v.z.array(record(v.hardware)).max(5000), hunts: v.z.array(record(v.hunt, { notebook: v.notebook, lastProgressAt: v.z.iso.datetime().nullable().optional() })).max(5000), preferences: v.preferences, memberships: v.memberships.optional() })
 function validateBackup(body) {
   // Version-1 collection backups remain importable; notebook validation also
   // converts legacy notebook sections into trophies and removes categories.
@@ -29,7 +30,15 @@ function validateBackup(body) {
   }
   for (const g of data.games) for (const id of [...g.wishlistPlatforms, ...g.releases.map(r => r.platformId)]) if (!platformIds.has(id)) throw httpError(400, 'Backup game contains an unknown platform')
   const keys = new Set()
-  for (const h of data.hunts) { reconcileHunt(h); const key = JSON.stringify([h.gameId, h.platformId, h.service, h.variant]); if (keys.has(key)) throw httpError(400, 'Backup contains duplicate hunts'); keys.add(key) }
+  for (const h of data.hunts) {
+    reconcileHunt(h)
+    if (h.lastProgressAt === undefined && (huntProgressChanged(null, h) || notebookProgressChanged(null, h.notebook))) {
+      h.lastProgressAt = h.createdAt ?? null
+    }
+    const key = JSON.stringify([h.gameId, h.platformId, h.service, h.variant])
+    if (keys.has(key)) throw httpError(400, 'Backup contains duplicate hunts')
+    keys.add(key)
+  }
   return data
 }
 function backupRouter(m) {

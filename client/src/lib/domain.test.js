@@ -1,11 +1,17 @@
 import { describe, it, expect } from 'vitest'
-import { groupHunts, DEFAULT_FILTERS, catalogGames, parseFilters, notebookProgress, itemDone, trophyDone, trophyObjectiveDone, ownership, activeCopy, isWishlist, gameSubscriptions, subscriptionLabels, accessLabel } from './domain'
+import { groupHunts, recentGameHunts, DEFAULT_FILTERS, catalogGames, parseFilters, notebookProgress, itemDone, trophyDone, trophyObjectiveDone, ownership, activeCopy, isWishlist, gameSubscriptions, subscriptionLabels, accessLabel } from './domain'
 import { csv } from './api'
 const games = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Hidden'].map((title, i) => ({ _id: `g${i}`, title, showOnBoard: i !== 5, wishlistPlatforms: i === 1 ? ['ps5'] : [], releases: [{ platformId: i === 2 ? 'ps4' : 'ps5' }], createdAt: `2026-01-0${i + 1}` }))
 const hunts = [
   ['a', 0, 2, 20, 'planned', 'ps5'], ['b', 1, 2, 5, 'priority', 'ps5'], ['c', 2, 3, 1, 'in-progress', 'ps4'], ['d', 3, null, 2, 'completed', 'ps5'], ['e', 4, 4, null, 'dropped', 'pc'], ['f', 5, 1, 1, 'priority', 'ps5'], ['g', 0, 2, null, 'dropped', 'pc'],
 ].map(([id, gi, expectedDifficulty, expectedHours, status, platformId], i) => ({ _id: id, gameId: `g${gi}`, expectedDifficulty, expectedHours, status, platformId, service: platformId === 'pc' ? 'steam' : 'playstation', createdAt: `2026-01-0${i + 1}` }))
 const data = { games, hunts, copies: [{ gameId: 'g0', platformId: 'ps5', state: 'owned', format: 'physical' }], platforms: [] }
+it('resumes the latest hunt for each of the four most recently played games from full collection data', () => {
+  const activity = hunts.map((hunt, i) => ({ ...hunt, lastProgressAt: i === 2 ? null : hunt.createdAt }))
+  activity[0].lastProgressAt = activity[6].lastProgressAt
+  expect(recentGameHunts(activity).map(hunt => hunt._id)).toEqual(['a', 'f', 'e', 'd'])
+  expect(recentGameHunts(hunts)).toEqual([])
+})
 describe('permanent difficulty columns', () => {
   it('converts legacy decimals into whole-number groups and filters', () => {
     const legacy = { ...data, hunts: data.hunts.map(h => h._id === 'a' ? { ...h, expectedDifficulty: 2.5 } : h) }

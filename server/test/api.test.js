@@ -6,6 +6,7 @@ const { MongoMemoryReplSet } = require('mongodb-memory-server')
 const path = require('node:path')
 const { createApp } = require('../app')
 const { migrateDifficulties } = require('../domain/difficulty')
+const { migrateHuntProgress } = require('../domain/hunt-progress')
 const { validateBackup } = require('../backup')
 const { membershipDefaults, SUBSCRIPTION_SERVICES } = require('../domain/memberships')
 const { emptyNotebook, normalizeNotebook } = require('../domain/notebook')
@@ -520,6 +521,53 @@ async function notebookHunt(owner, title) {
   return (await send(owner, 'post', '/api/hunts', { gameId: entry._id, platformId: 'ps5', service: 'playstation' }).expect(201)).body
 }
 
+test('dashboard orders four distinct games by saved trophy, task, counter and milestone progress', async () => {
+  const player = await account('recent-hunt-progress@example.com')
+  const summary = async () => (await player.agent.get('/api/bootstrap?view=library').expect(200)).body
+  const patchHunt = async (hunt, patch) => (await send(player, 'patch', `/api/hunts/${hunt._id}`, patch).expect(200)).body
+  const saveBook = async (hunt, book) => (await send(player, 'put', `/api/hunts/${hunt._id}/notebook`, book).expect(200)).body
+  const [a, b, c, d, e, idle] = await Promise.all(['A', 'B', 'C', 'D', 'E', 'Idle'].map(title => notebookHunt(player, title)))
+  await patchHunt(idle, { status: 'in-progress' })
+  assert.deepEqual((await summary()).hunts, [])
+  const otherPlatform = (await send(player, 'post', '/api/hunts', { gameId: a.gameId, platformId: 'pc', earned: 1 }).expect(201)).body
+  assert.ok(otherPlatform.lastProgressAt)
+  await patchHunt(b, { earned: 2 })
+  const book = { ...emptyNotebook(), trophies: [{ id: 't', title: 'Finish a level' }], items: [{ id: 'i', trophyId: 't', title: 'Collect keys', type: 'counter', target: 5 }] }
+  const setup = await saveBook(c, book)
+  assert.equal(setup.lastProgressAt, null)
+  await saveBook(c, { ...setup.notebook, trophies: [{ ...book.trophies[0], done: true }] })
+  await saveBook(d, { ...book, items: [{ ...book.items[0], type: 'checkbox', done: true }] })
+  const counter = await saveBook(a, { ...book, items: [{ ...book.items[0], current: 1 }] })
+  await patchHunt(e, { completion: { base: true } })
+  await patchHunt(otherPlatform, { earned: 2 })
+  const edit = await saveBook(a, { ...counter.notebook, trophies: [{ ...book.trophies[0], title: 'Renamed trophy' }] })
+  assert.equal(edit.lastProgressAt, counter.lastProgressAt)
+  await send(player, 'put', `/api/hunts/${a._id}/notebook`, counter.notebook).expect(409)
+  assert.equal((await patchHunt(a, { notes: 'Edited later' })).lastProgressAt, counter.lastProgressAt)
+  const overview = await summary()
+  assert.equal(overview.overview.hasInProgressHunt, true)
+  assert.deepEqual(overview.hunts.map(h => h._id), [otherPlatform._id, e._id, d._id, c._id])
+  const updated = await saveBook(c, { ...book, revision: 2, trophies: [{ ...book.trophies[0], done: true }], items: [{ ...book.items[0], current: 2 }] })
+  assert.equal((await summary()).hunts[0]._id, c._id)
+  const full = (await player.agent.get('/api/bootstrap').expect(200)).body
+  assert.equal(full.hunts.find(h => h._id === c._id).lastProgressAt, updated.lastProgressAt)
+})
+
+test('existing progress gets its old edit time once, and empty legacy hunts stay out of the dashboard', async () => {
+  const player = await account('legacy-progress@example.com')
+  const active = await notebookHunt(player, 'Played'), idle = await notebookHunt(player, 'Only planned')
+  const updatedAt = new Date('2025-08-10T18:00:00Z')
+  const legacy = { revision: 1, sections: [{ id: 't', title: 'Goal' }], items: [{ id: 'i', sectionId: 't', title: 'Keys', type: 'counter', current: 1, target: 5 }] }
+  await models.Hunt.updateMany({ userId: player.id }, { $unset: { lastProgressAt: 1 } }, { timestamps: false })
+  await models.Hunt.updateOne({ _id: active._id }, { $set: { notebook: legacy, updatedAt } }, { timestamps: false })
+  await migrateHuntProgress(models)
+  await send(player, 'patch', `/api/hunts/${active._id}`, { notes: 'A later edit' }).expect(200)
+  await migrateHuntProgress(models)
+  const state = (await player.agent.get('/api/bootstrap?view=library').expect(200)).body
+  assert.deepEqual(state.hunts.map(h => [h._id, h.lastProgressAt]), [[active._id, updatedAt.toISOString()]])
+  assert.ok(!(await models.Hunt.findById(idle._id).lean()).lastProgressAt)
+})
+
 test('v2 notebooks persist manual trophies and inherited links independently with revision and ownership checks', async () => {
   const owner = await account('notebook-v2@example.com'), record = await notebookHunt(owner, 'Linked notebook')
   assert.deepEqual(record.notebook, emptyNotebook())
@@ -636,6 +684,8 @@ test('trackable trophy backups preserve progress and notebook-local references a
   assert.notEqual(imported._id, record._id)
   assert.notEqual(imported.gameId, record.gameId)
   assert.equal(imported.userId, destination.id)
+  assert.ok(backup.hunts[0].lastProgressAt)
+  assert.equal(imported.lastProgressAt, backup.hunts[0].lastProgressAt)
   assert.deepEqual(imported.notebook, { ...saved, revision: 0 })
   const reexport = (await destination.agent.get('/api/backups/export').expect(200)).body
   assert.deepEqual(reexport.hunts[0].notebook, imported.notebook)
