@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir,
+    define: { __BUILD_TIMESTAMP__: JSON.stringify(new Date().toISOString()) },
     plugins: [react()],
     server: {
       port: Number(siteUrl.port || 5040),
